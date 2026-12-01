@@ -1,0 +1,133 @@
+{
+  "scenario_id": "seed_misteri_pelabuhan_1928",
+  "branch_id": "br_main_pelabuhan",
+  "root_node_id": "nd_s0_pelabuhan",
+  "title": "Misteri Arsip Pelabuhan Nusantara 1928",
+  "segment": "kreator",
+  "premise": "Malam berkabut di gudang pabean Pelabuhan Nusantara, 1928. Satu peti manifes muatan rempah dan peta rute dagang hilang sebelum kapal uap S.S. Merpati berlayar enam jam lagi. Tiga tokoh menyimpan motif tersembunyi yang saling bertaut.",
+  "world_rules": "Fiksi misteri sejarah bergaya investigatif dengan konsistensi bukti fisik yang ketat. Jangan memaksa pengakuan terlalu cepat; biarkan petunjuk, alibi, dan kecurigaan searah berkembang mengikuti pilihan pertanyaan dan percabangan alur pengguna.",
+  "rng_seed": 303,
+  "ticking_clocks": {
+    "jam_kapal_berlayar": 6
+  },
+  "opening_narrative": "Lampu minyak di kantor arsip pelabuhan bergoyang pelan saat angin laut menerobos celah jendela kayu. Kunci kuningan lemari besi masih menancap, tetapi map kulit berisi manifes muatan S.S. Merpati telah lenyap tanpa bekas congkelan. Ratna, juru tulis arsip, menahan napas sambil menatap bekas lumpur hitam di dekat meja. Dari ambang pintu, Syahbandar Willem menuntut daftar muatan segera ditemukan sebelum fajar, sedangkan Nahkoda Hasan berdiri bersedekap sambil melirik arloji sakunya.",
+  "opening_arc_summary": "Manifes S.S. Merpati hilang tanpa tanda pembobolan enam jam sebelum kapal berlayar. Jejak lumpur hitam ditemukan di dekat lemari arsip.",
+  "initial_anchors": [
+    {
+      "anchor_text": "Lemari arsip terbuka dengan kunci asli tanpa bekas congkelan",
+      "severity": 3
+    },
+    {
+      "anchor_text": "Terdapat bekas lumpur hitam pelabuhan di dekat meja juru tulis",
+      "severity": 2
+    }
+  ],
+  "actor_cores": [
+    {
+      "actor_id": "juru_tulis_ratna",
+      "name": "Ratna",
+      "role": "Juru Tulis Arsip Pelabuhan",
+      "core_identity": "Teliti mencatat setiap ketidaksesuaian angka muatan, namun melindungi keselamatan keluarganya.",
+      "voice_anchor": "Halus, observatif, memilih kata dengan sangat hati-hati."
+    },
+    {
+      "actor_id": "syahbandar_willem",
+      "name": "Willem",
+      "role": "Syahbandar Pelabuhan",
+      "core_identity": "Terobsesi menjaga wibawa jabatan dan takut skandal muatan ilegal terbongkar sebelum inspeksi.",
+      "voice_anchor": "Berwibawa, dingin, cepat tersinggung jika otoritasnya dipertanyakan."
+    },
+    {
+      "actor_id": "nahkoda_hasan",
+      "name": "Nahkoda Hasan",
+      "role": "Nahkoda S.S. Merpati",
+      "core_identity": "Setia pada awak kapalnya, enggan membawa kargo gelap yang membahayakan pelayaran.",
+      "voice_anchor": "Singkat, terus terang, berpengalaman membaca gelagat orang."
+    }
+  ],
+  "initial_states": [
+    {
+      "actor_id": "juru_tulis_ratna",
+      "location": "Kantor Arsip Pelabuhan",
+      "mood": 1,
+      "needs": {
+        "energy": 3,
+        "safety": 2,
+        "social": 3
+      },
+      "short_goal": "Menyembunyikan salinan catatan kas cadangan sampai tahu siapa yang bisa dipercaya"
+    },
+    {
+      "actor_id": "syahbandar_willem",
+      "location": "Kantor Arsip Pelabuhan",
+      "mood": 1,
+      "needs": {
+        "energy": 4,
+        "safety": 3,
+        "social": 2
+      },
+      "short_goal": "Menemukan manifes tanpa memicu pemeriksaan kantor pusat"
+    },
+    {
+      "actor_id": "nahkoda_hasan",
+      "location": "Dermaga Gudang B",
+      "mood": 2,
+      "needs": {
+        "energy": 4,
+        "safety": 4,
+        "social": 3
+      },
+      "short_goal": "Memastikan muatan resmi sesuai sebelum tali tambat dilepas"
+    }
+  ],
+  "initial_relations": [
+    {
+      "source_actor_id": "juru_tulis_ratna",
+      "target_actor_id": "syahbandar_willem",
+      "trust": -2,
+      "affinity": -1,
+      "tension": 3,
+      "relation_tag": "curiga_atasan"
+    },
+    {
+      "source_actor_id": "syahbandar_willem",
+      "target_actor_id": "juru_tulis_ratna",
+      "trust": 0,
+      "affinity": 0,
+      "tension": 2,
+      "relation_tag": "mengawasi_ketat"
+    },
+    {
+      "source_actor_id": "nahkoda_hasan",
+      "target_actor_id": "syahbandar_willem",
+      "trust": -1,
+      "affinity": -1,
+      "tension": 2,
+      "relation_tag": "tidak_percaya"
+    },
+    {
+      "source_actor_id": "syahbandar_willem",
+      "target_actor_id": "nahkoda_hasan",
+      "trust": 1,
+      "affinity": 0,
+      "tension": 2,
+      "relation_tag": "butuh_pelayaran"
+    },
+    {
+      "source_actor_id": "juru_tulis_ratna",
+      "target_actor_id": "nahkoda_hasan",
+      "trust": 1,
+      "affinity": 1,
+      "tension": 1,
+      "relation_tag": "calon_sekutu"
+    },
+    {
+      "source_actor_id": "nahkoda_hasan",
+      "target_actor_id": "juru_tulis_ratna",
+      "trust": 1,
+      "affinity": 1,
+      "tension": 0,
+      "relation_tag": "menghormati"
+    }
+  ]
+}

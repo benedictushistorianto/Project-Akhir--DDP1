@@ -1,0 +1,134 @@
+{
+  "scenario_id": "seed_kampus_anti_scam",
+  "branch_id": "br_main_anti_scam",
+  "root_node_id": "nd_s0_anti_scam",
+  "title": "Krisis Dana Kepanitiaan & Talangan Kilat",
+  "segment": "umum",
+  "premise": "Tujuh hari sebelum acara puncak festival kampus, kas panitia defisit Rp4 juta. Sales vendor panggung mendesak DP 50% sore ini sambil menawarkan skema dana talangan kilat ke rekening pribadi dengan syarat transfer cepat tanpa kontrak resmi.",
+  "world_rules": "Simulasi edukatif literasi keuangan dan anti-penipuan untuk mahasiswa. Tekankan konsekuensi realistis dari verifikasi dokumen, pengecekan rekening (seperti CekRekening.id), dan pelaporan cepat (seperti IASC OJK) tanpa menggurui secara kaku.",
+  "rng_seed": 101,
+  "ticking_clocks": {
+    "hari_menuju_acara": 7,
+    "batas_jam_dp": 2
+  },
+  "opening_narrative": "Ponsel di meja sekretariat bergetar lagi. Roni dari vendor panggung baru saja mengirim pesan suara bernada mendesak: slot panggung utama akan dialihkan ke kampus lain bila DP Rp4 juta tidak ditransfer dalam dua jam ke rekening atas nama rekannya. Di seberang meja, Nadia selaku ketua panitia menatap laporan kas yang masih minus, sementara Dito dari divisi acara sibuk menghitung ulang daftar sponsor yang belum kunjung cair.",
+  "opening_arc_summary": "Kas panitia defisit Rp4 juta dengan tujuh hari tersisa. Vendor mendesak transfer cepat ke rekening non-perusahaan dalam batas dua jam.",
+  "initial_anchors": [
+    {
+      "anchor_text": "Kas panitia defisit Rp4 juta tujuh hari sebelum acara puncak",
+      "severity": 3
+    },
+    {
+      "anchor_text": "Vendor meminta transfer DP ke rekening pribadi bukan rekening perusahaan",
+      "severity": 3
+    }
+  ],
+  "actor_cores": [
+    {
+      "actor_id": "ketua_nadia",
+      "name": "Nadia",
+      "role": "Ketua Panitia Festival",
+      "core_identity": "Menjaga reputasi kepanitiaan dan integritas laporan keuangan mahasiswa.",
+      "voice_anchor": "Tenang, hati-hati, selalu meminta bukti tertulis."
+    },
+    {
+      "actor_id": "vendor_roni",
+      "name": "Roni",
+      "role": "Sales Vendor Panggung",
+      "core_identity": "Memanfaatkan kepanikan tenggat untuk mendorong pembayaran cepat tanpa verifikasi.",
+      "voice_anchor": "Persuasif, ramah namun terus menekan batas waktu."
+    },
+    {
+      "actor_id": "acara_dito",
+      "name": "Dito",
+      "role": "Koordinator Divisi Acara",
+      "core_identity": "Cemas panggung gagal berdiri, rentan tergoda jalan pintas jika tidak ditenangkan.",
+      "voice_anchor": "Cepat bicara, panik saat tenggat mendekat."
+    }
+  ],
+  "initial_states": [
+    {
+      "actor_id": "ketua_nadia",
+      "location": "Sekretariat BEM",
+      "mood": 2,
+      "needs": {
+        "energy": 4,
+        "safety": 3,
+        "social": 3
+      },
+      "short_goal": "Memastikan legalitas tagihan sebelum uang keluar"
+    },
+    {
+      "actor_id": "vendor_roni",
+      "location": "Lobi Kampus",
+      "mood": 2,
+      "needs": {
+        "energy": 4,
+        "safety": 3,
+        "social": 3
+      },
+      "short_goal": "Membuat panitia segera mentransfer DP sore ini"
+    },
+    {
+      "actor_id": "acara_dito",
+      "location": "Sekretariat BEM",
+      "mood": 1,
+      "needs": {
+        "energy": 2,
+        "safety": 2,
+        "social": 3
+      },
+      "short_goal": "Mengamankan jadwal panggung utama secepat mungkin"
+    }
+  ],
+  "initial_relations": [
+    {
+      "source_actor_id": "ketua_nadia",
+      "target_actor_id": "vendor_roni",
+      "trust": -1,
+      "affinity": 0,
+      "tension": 2,
+      "relation_tag": "waspada_prosedur"
+    },
+    {
+      "source_actor_id": "vendor_roni",
+      "target_actor_id": "ketua_nadia",
+      "trust": 0,
+      "affinity": 0,
+      "tension": 2,
+      "relation_tag": "mengukur_celah"
+    },
+    {
+      "source_actor_id": "acara_dito",
+      "target_actor_id": "vendor_roni",
+      "trust": 1,
+      "affinity": 1,
+      "tension": 1,
+      "relation_tag": "berharap_solusi"
+    },
+    {
+      "source_actor_id": "vendor_roni",
+      "target_actor_id": "acara_dito",
+      "trust": 0,
+      "affinity": 1,
+      "tension": 0,
+      "relation_tag": "target_persuasi"
+    },
+    {
+      "source_actor_id": "ketua_nadia",
+      "target_actor_id": "acara_dito",
+      "trust": 2,
+      "affinity": 2,
+      "tension": 1,
+      "relation_tag": "rekan_panitia"
+    },
+    {
+      "source_actor_id": "acara_dito",
+      "target_actor_id": "ketua_nadia",
+      "trust": 2,
+      "affinity": 2,
+      "tension": 2,
+      "relation_tag": "tertekan_tenggat"
+    }
+  ]
+}

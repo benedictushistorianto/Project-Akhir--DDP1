@@ -10,16 +10,16 @@ Last verified: 2026-11 (berdasarkan Tech Design; perintah lokal masih unverified
 | Backend | Python 3.11+ (FastAPI + Uvicorn + Pydantic v2 + `httpx` + `json-repair`) | Memenuhi aturan komponen utama Python DDP1; server *Single-Origin* di `127.0.0.1:8000`. |
 | Database | SQLite standar (`sqlite3`, WAL mode, tabel `STRICT`, `BEGIN IMMEDIATE`, Recursive CTE) | Nol instalasi eksternal, nol ORM berat, portabel satu berkas `whenyhh.db` (masuk `.gitignore`). |
 | Auth | Not applicable | Aplikasi lokal pengguna tunggal; tidak ada login/akun di MVP. |
-| Styling | Tailwind CSS v4 (Play CDN saat dev Hari 1-12 -> Standalone CLI `static/css/app.css` Hari 13) | Gaya *developer cockpit* 3-pane (charcoal `#14161A`/`#1B1E24`, 1 aksen teal `#1F9D8B`, IBM Plex Sans + JetBrains Mono). |
+| Styling | CSS Mandiri Offline (`static/css/app.css` + `cockpit.css` untuk Tailwind v4 Standalone CLI; palet WCAG AA `#E11D48` & `#8590A2`) | Gaya *developer cockpit* 3-pane (charcoal `#14161A`/`#1B1E24`, 1 aksen teal `#1F9D8B`, IBM Plex Sans + JetBrains Mono). |
 | Deployment | Local-First Single-Origin + Public GitHub Repository + GitHub Actions CI (`pytest`) | Biaya Rp0; deliverable DDP1 berupa tautan repo GitHub publik dan video demo YouTube <= 15 menit. |
 
 ## Commands
 
-*(Seluruh perintah direncanakan dari Tech Design — status: unverified sampai scaffold awal dibuat.)*
+*(Perintah utama `uv sync`, `uv run pytest -v`, dan `uv run uvicorn` berstatus verified; `static/css/app.css` sudah utuh mandiri 100% offline.)*
 
-- Setup: `python -m venv .venv && pip install -r requirements.txt`
-- Dev: `uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload`
-- Test: `pytest -v`
+- Setup: `uv sync` (atau `python -m venv .venv && pip install -r requirements.txt`)
+- Dev: `uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload`
+- Test: `uv run pytest -v` (65 uji di 9 suite)
 - Typecheck: Not configured (open decision)
 - Lint/format: Not configured (open decision: `ruff` TBD)
 - Build: `./tailwindcss -i ./static/css/input.css -o ./static/css/app.css --minify` *(Tailwind v4 Standalone CLI, Hari 13)*

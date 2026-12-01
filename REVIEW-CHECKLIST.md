@@ -29,6 +29,15 @@ Jangan tandai pekerjaan selesai sebelum pemeriksaan yang relevan lulus.
 - [ ] Tersedia state *loading* (skeleton), *empty*, *error inline*, dan lencana kuning *Deterministic Safe Fallback*.
 - [ ] Kontras teks minimal WCAG AA (4.5:1 teks isi, 3:1 elemen UI) dan status relasi tidak mengandalkan warna saja (disertai angka skor).
 
+### Audit Anti-AI-Slop Layout & Copy
+
+- [ ] Mode `launcher` menyembunyikan Inspektor kanan serta daftar Cabang/Jangkar/Batas Waktu di sidebar kiri.
+- [ ] Mode `workspace` langsung menampilkan Chat/Split/Graf tanpa layar hero pembuka.
+- [ ] Tidak ada tombol atau label topbar yang terpotong/tumpang tindih pada resolusi `1280x800` dan `1920x1080`.
+- [ ] Tidak ada duplikasi daftar folder antara sidebar kiri dan kanvas tengah.
+- [ ] 100% label UI berbahasa Indonesia konsisten; jargon `O(1)` dan `verbose: ON` tersembunyi di tampilan utama level Awam.
+- [ ] Kartu NPC menggunakan disclosure `<details>` untuk bar kebutuhan detail; folder kosong memakai warna netral `#8590A2` (bukan merah).
+
 ## AI Checks
 
 - [ ] Paket konteks *Dynamic Context Compiler* terverifikasi <= 2.200 token input dan prefiks statis (`messages[0]`) identik *byte-for-byte*.
