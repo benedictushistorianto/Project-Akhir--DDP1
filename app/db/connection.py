@@ -1,70 +1,91 @@
-"""
-app/db/connection.py — SQLite Connection Factory
-
-Fungsi utama:
-- get_connection(db_path): Membuat koneksi SQLite dengan PRAGMA wajib
-  (WAL, synchronous=NORMAL, busy_timeout=5000, foreign_keys=ON, cache_size=-16000).
-- init_db(db_path): Menjalankan schema.sql untuk membuat tabel jika belum ada.
-- write_transaction(conn): Context manager yang membungkus blok tulis
-  dengan BEGIN IMMEDIATE agar aman dari race condition.
-"""
+"""Connection factory SQLite (WAL + STRICT + BEGIN IMMEDIATE) untuk Whenyhh.ai."""
 
 from __future__ import annotations
 
-import sqlite3
 from contextlib import contextmanager
 from pathlib import Path
-from typing import Generator
+import os
+import sqlite3
+from typing import Iterator
 
-# Path ke file schema.sql relatif terhadap modul ini
-_SCHEMA_PATH = Path(__file__).parent / "schema.sql"
+MIN_SQLITE_VERSION = (3, 37, 0)
+SCHEMA_PATH = Path(__file__).resolve().parent / "schema.sql"
+DEFAULT_DB_PATH = os.environ.get("WHENYHH_DB_PATH", "whenyhh.db")
 
 
-def get_connection(db_path: str = "whenyhh.db") -> sqlite3.Connection:
-    """Buat koneksi SQLite baru dengan PRAGMA wajib proyek.
+def verify_sqlite_version() -> None:
+    """Pastikan SQLite mendukung tabel STRICT (tersedia sejak 3.37.0)."""
+    if sqlite3.sqlite_version_info < MIN_SQLITE_VERSION:
+        raise RuntimeError(
+            f"Whenyhh.ai membutuhkan SQLite >= 3.37.0 untuk tabel STRICT, "
+            f"terdeteksi {sqlite3.sqlite_version}."
+        )
 
-    - check_same_thread=False agar bisa dipakai di async FastAPI.
-    - Row factory diset ke sqlite3.Row supaya hasil kueri bisa diakses
-      seperti dict (row["column_name"]).
-    """
-    conn = sqlite3.connect(db_path, check_same_thread=False)
+
+def apply_connection_pragmas(conn: sqlite3.Connection) -> None:
+    """Terapkan empat PRAGMA wajib pada setiap pembukaan koneksi."""
+    conn.execute("PRAGMA synchronous=NORMAL;")
+    conn.execute("PRAGMA busy_timeout=5000;")
+    conn.execute("PRAGMA foreign_keys=ON;")
+    conn.execute("PRAGMA cache_size=-16000;")
+
+
+def get_connection(db_path: str | Path = DEFAULT_DB_PATH) -> sqlite3.Connection:
+    """Buat koneksi SQLite dengan kontrol transaksi eksplisit (isolation_level=None)."""
+    verify_sqlite_version()
+    conn = sqlite3.connect(
+        str(db_path),
+        check_same_thread=False,
+        isolation_level=None,
+    )
     conn.row_factory = sqlite3.Row
-
-    # PRAGMA wajib sesuai TechDesign
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA synchronous=NORMAL")
-    conn.execute("PRAGMA busy_timeout=5000")
-    conn.execute("PRAGMA foreign_keys=ON")
-    conn.execute("PRAGMA cache_size=-16000")
-
+    apply_connection_pragmas(conn)
     return conn
 
 
-def init_db(db_path: str = "whenyhh.db") -> sqlite3.Connection:
-    """Inisialisasi database: buat koneksi + jalankan schema.sql.
-
-    Mengembalikan koneksi yang sudah siap pakai.
-    """
+def init_db(db_path: str | Path = DEFAULT_DB_PATH) -> None:
+    """Inisialisasi WAL mode dan buat 7 tabel STRICT serta indeks secara idempoten."""
+    verify_sqlite_version()
+    schema_sql = SCHEMA_PATH.read_text(encoding="utf-8")
     conn = get_connection(db_path)
-    schema_sql = _SCHEMA_PATH.read_text(encoding="utf-8")
-    conn.executescript(schema_sql)
-    return conn
+    try:
+        conn.execute("PRAGMA journal_mode=WAL;")
+        with write_transaction(conn):
+            for statement in schema_sql.split(";"):
+                cleaned = statement.strip()
+                if cleaned:
+                    conn.execute(cleaned)
+    finally:
+        conn.close()
 
 
 @contextmanager
-def write_transaction(conn: sqlite3.Connection) -> Generator[sqlite3.Connection, None, None]:
-    """Context manager untuk transaksi tulis dengan BEGIN IMMEDIATE.
-
-    Penggunaan:
-        with write_transaction(conn) as c:
-            c.execute("INSERT INTO ...")
-    
-    Otomatis COMMIT jika sukses, ROLLBACK jika ada exception.
-    """
-    conn.execute("BEGIN IMMEDIATE")
+def write_transaction(conn: sqlite3.Connection) -> Iterator[sqlite3.Connection]:
+    """Bungkus transaksi tulis dengan BEGIN IMMEDIATE untuk mencegah SQLITE_BUSY."""
+    conn.execute("BEGIN IMMEDIATE;")
     try:
         yield conn
-        conn.execute("COMMIT")
     except Exception:
-        conn.execute("ROLLBACK")
+        conn.execute("ROLLBACK;")
         raise
+    else:
+        conn.execute("COMMIT;")
+
+
+def get_db_dependency(db_path: str | Path = DEFAULT_DB_PATH) -> Iterator[sqlite3.Connection]:
+    """Generator dependency FastAPI untuk satu koneksi per permintaan HTTP."""
+    conn = get_connection(db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()
+
+
+def get_db() -> Iterator[sqlite3.Connection]:
+    """Dependency FastAPI tanpa argumen agar db_path tidak bocor sebagai query param."""
+    db_path = os.environ.get("WHENYHH_DB_PATH", DEFAULT_DB_PATH)
+    conn = get_connection(db_path)
+    try:
+        yield conn
+    finally:
+        conn.close()

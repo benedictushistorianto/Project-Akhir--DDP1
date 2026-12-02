@@ -1,185 +1,315 @@
-"""
-tests/test_dag_immutability.py — Suite #1: Git-DAG Imutabel
-
-Menguji bahwa:
-1. Tabel bisa dibuat tanpa error.
-2. Simpul akar (S00) bisa disisipkan.
-3. Simpul anak terhubung ke parent.
-4. Fork cabang tidak mengubah cabang asal.
-5. Recursive CTE menghasilkan lineage yang benar.
-6. parent_id fiktif ditolak oleh foreign key constraint.
-"""
+"""Uji Suite 1 (Phase 2): Imutabilitas Git-DAG, Forking, Checkout, & Recursive CTE."""
 
 from __future__ import annotations
 
-import sqlite3
-import uuid
+from pathlib import Path
+import sys
+import tempfile
+import unittest
 
-import pytest
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from app.db.connection import write_transaction
-
-
-def _make_id() -> str:
-    return uuid.uuid4().hex[:12]
-
-
-def _seed_scenario(conn: sqlite3.Connection) -> tuple[str, str, str]:
-    """Buat skenario + branch main + node akar. Return (scenario_id, branch_id, root_node_id)."""
-    sid = _make_id()
-    bid = _make_id()
-    nid = _make_id()
-
-    with write_transaction(conn) as c:
-        c.execute(
-            "INSERT INTO scenarios (scenario_id, title, premise) VALUES (?, ?, ?)",
-            (sid, "Test Skenario", "Premis uji coba"),
-        )
-        c.execute(
-            "INSERT INTO branches (branch_id, scenario_id, name, head_node_id) VALUES (?, ?, ?, ?)",
-            (bid, sid, "main", nid),
-        )
-        c.execute(
-            "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index, narrative) "
-            "VALUES (?, ?, ?, NULL, 0, ?)",
-            (nid, sid, bid, "Awal cerita."),
-        )
-    return sid, bid, nid
+from app.db.connection import get_connection, init_db
+from app.engine.dag_repo import (
+    DAGIntegrityError,
+    NotFoundError,
+    checkout_node,
+    commit_turn,
+    create_scenario_with_root,
+    fork_branch,
+    get_lineage,
+    get_node,
+    get_node_states,
+)
+from app.schemas import (
+    ActorCoreDTO,
+    ActorNeedsDTO,
+    ActorStateDelta,
+    ActorStateDTO,
+    RelationEdgeDTO,
+    TurnResponse,
+)
 
 
-class TestSchemaCreation:
-    """Tabel berhasil dibuat tanpa error."""
+def _seed_basic_scenario(conn, scenario_id: str = "scn_dag") -> tuple[str, str, str]:
+    payload = create_scenario_with_root(
+        conn,
+        scenario_id=scenario_id,
+        branch_id=f"br_main_{scenario_id}",
+        root_node_id=f"nd_s0_{scenario_id}",
+        title="Simulasi Kebijakan Parkir Kampus",
+        segment="kebijakan",
+        premise="Rapat penetapan tarif parkir progresif dimulai.",
+        world_rules="Jaga konsistensi kausal dan dinamika pemangku kepentingan.",
+        actor_cores=[
+            ActorCoreDTO(
+                actor_id=f"komuter_{scenario_id}",
+                scenario_id=scenario_id,
+                name="Bima",
+                role="Perwakilan Mahasiswa Komuter",
+                core_identity="Kritis terhadap biaya harian, terbuka pada solusi bertahap.",
+                voice_anchor="Lugas, berbasis data ongkos harian.",
+            ),
+            ActorCoreDTO(
+                actor_id=f"keamanan_{scenario_id}",
+                scenario_id=scenario_id,
+                name="Pak Hendra",
+                role="Kepala Unit Keamanan",
+                core_identity="Mengutamakan ketertiban lalu lintas dan keselamatan pejalan kaki.",
+                voice_anchor="Tegas, prosedural.",
+            ),
+        ],
+        initial_states=[
+            ActorStateDTO(
+                node_id=f"nd_s0_{scenario_id}",
+                actor_id=f"komuter_{scenario_id}",
+                location="Aula Rapat",
+                mood=2,
+                needs=ActorNeedsDTO(energy=4, safety=3, social=3),
+                short_goal="Menolak tarif mendadak",
+            ),
+            ActorStateDTO(
+                node_id=f"nd_s0_{scenario_id}",
+                actor_id=f"keamanan_{scenario_id}",
+                location="Aula Rapat",
+                mood=2,
+                needs=ActorNeedsDTO(energy=4, safety=4, social=2),
+                short_goal="Mengurangi kemacetan gerbang",
+            ),
+        ],
+        initial_relations=[
+            RelationEdgeDTO(
+                node_id=f"nd_s0_{scenario_id}",
+                source_actor_id=f"komuter_{scenario_id}",
+                target_actor_id=f"keamanan_{scenario_id}",
+                trust=0,
+                affinity=0,
+                tension=1,
+                relation_tag="waspada",
+            ),
+            RelationEdgeDTO(
+                node_id=f"nd_s0_{scenario_id}",
+                source_actor_id=f"keamanan_{scenario_id}",
+                target_actor_id=f"komuter_{scenario_id}",
+                trust=1,
+                affinity=0,
+                tension=1,
+                relation_tag="kooperatif",
+            ),
+        ],
+        opening_narrative="Rapat kebijakan parkir dibuka dengan suasana tegang.",
+        initial_anchors=[("Tenggat keputusan lima pekan", 3)],
+        ticking_clocks={"tenggat_pekan": 5},
+    )
+    return payload.scenario.scenario_id, payload.active_branch_id, payload.head_node_id
 
-    def test_tables_exist(self, db_conn):
-        tables = db_conn.execute(
-            "SELECT name FROM sqlite_master WHERE type='table' ORDER BY name"
-        ).fetchall()
-        names = {row["name"] for row in tables}
-        expected = {
-            "scenarios", "actor_cores", "branches", "nodes",
-            "actor_states", "relation_edges", "causal_anchors",
+
+def _make_response(text: str, actor_id: str, mood: int = 2, anchor: str | None = None) -> TurnResponse:
+    return TurnResponse(
+        narrative=text,
+        actor_deltas=[
+            ActorStateDelta(
+                actor_id=actor_id,
+                location="Aula Rapat",
+                mood=mood,
+                energy_delta=0,
+                safety_delta=0,
+                social_delta=0,
+                short_goal=f"Tujuan: {text[:25]}",
+            )
+        ],
+        relation_deltas=[],
+        new_anchor=anchor,
+        updated_arc_summary=f"Ringkasan: {text[:40]}",
+        suggested_choices=["Opsi 1", "Opsi 2", "Opsi 3"],
+    )
+
+
+class TestDAGImmutability(unittest.TestCase):
+    def setUp(self) -> None:
+        self._tmpdir = tempfile.TemporaryDirectory()
+        self.db_path = Path(self._tmpdir.name) / "dag_test.db"
+        init_db(self.db_path)
+        self.conn = get_connection(self.db_path)
+
+    def tearDown(self) -> None:
+        self.conn.close()
+        self._tmpdir.cleanup()
+
+    def test_01_root_node_creation_and_initial_head(self) -> None:
+        sid, bid, root_id = _seed_basic_scenario(self.conn)
+        root = get_node(self.conn, root_id)
+        self.assertEqual(root.turn_index, 0)
+        self.assertIsNone(root.parent_id)
+        self.assertEqual(root.branch_id, bid)
+        self.assertEqual(root.scenario_id, sid)
+        self.assertEqual(root.ticking_clocks, {"tenggat_pekan": 5})
+
+    def test_02_chained_commits_s1_to_s5_preserve_parent_links(self) -> None:
+        sid, bid, curr = _seed_basic_scenario(self.conn)
+        node_ids = [curr]
+        for step in range(1, 6):
+            res = commit_turn(
+                self.conn,
+                scenario_id=sid,
+                branch_id=bid,
+                parent_node_id=curr,
+                user_action=f"Aksi giliran {step}",
+                turn_response=_make_response(f"Narasi S{step}", f"komuter_{sid}"),
+            )
+            self.assertEqual(res.node.turn_index, step)
+            self.assertEqual(res.node.parent_id, curr)
+            curr = res.node.node_id
+            node_ids.append(curr)
+
+        lineage = get_lineage(self.conn, curr)
+        self.assertEqual([n.node_id for n in lineage], node_ids)
+        self.assertEqual([n.turn_index for n in lineage], [0, 1, 2, 3, 4, 5])
+
+    def test_03_fork_at_s2_keeps_s3_to_s5_completely_immutable(self) -> None:
+        sid, main_bid, s0 = _seed_basic_scenario(self.conn)
+        main_nodes = [s0]
+        curr = s0
+        for step in range(1, 6):
+            res = commit_turn(
+                self.conn,
+                scenario_id=sid,
+                branch_id=main_bid,
+                parent_node_id=curr,
+                user_action=f"Keputusan Main {step}",
+                turn_response=_make_response(f"Alur Main S{step}", f"komuter_{sid}", mood=1),
+            )
+            curr = res.node.node_id
+            main_nodes.append(curr)
+
+        # Rekam snapshot S3..S5 sebelum fork
+        before_snapshots = {
+            nid: (get_node(self.conn, nid).model_dump(), [s.model_dump() for s in get_node_states(self.conn, nid)])
+            for nid in main_nodes[3:]
         }
-        assert expected.issubset(names), f"Missing tables: {expected - names}"
 
+        # Fork di S2 ke cabang alternatif dan komit S3b -> S4b
+        branch_b = fork_branch(
+            self.conn,
+            scenario_id=sid,
+            from_node_id=main_nodes[2],
+            new_branch_name="opsi-subsidi",
+        )
+        self.assertEqual(branch_b.head_node_id, main_nodes[2])
+        self.assertEqual(branch_b.forked_from_node_id, main_nodes[2])
 
-class TestNodeInsertion:
-    """Simpul bisa disisipkan dan dihubungkan."""
+        res_3b = commit_turn(
+            self.conn,
+            scenario_id=sid,
+            branch_id=branch_b.branch_id,
+            parent_node_id=main_nodes[2],
+            user_action="Ajukan subsidi transisi",
+            turn_response=_make_response("Alur Subsidi S3b", f"komuter_{sid}", mood=3),
+        )
+        res_4b = commit_turn(
+            self.conn,
+            scenario_id=sid,
+            branch_id=branch_b.branch_id,
+            parent_node_id=res_3b.node.node_id,
+            user_action="Sepakati uji coba 2 pekan",
+            turn_response=_make_response("Alur Subsidi S4b", f"komuter_{sid}", mood=3),
+        )
 
-    def test_insert_root_node(self, db_conn):
-        sid, bid, nid = _seed_scenario(db_conn)
-        row = db_conn.execute("SELECT * FROM nodes WHERE node_id = ?", (nid,)).fetchone()
-        assert row is not None
-        assert row["parent_id"] is None
-        assert row["turn_index"] == 0
+        # Verifikasi S3..S5 pada main 100% tidak tersentuh
+        for nid, expected in before_snapshots.items():
+            actual = (get_node(self.conn, nid).model_dump(), [s.model_dump() for s in get_node_states(self.conn, nid)])
+            self.assertEqual(actual, expected)
 
-    def test_insert_child_node(self, db_conn):
-        sid, bid, root_id = _seed_scenario(db_conn)
-        child_id = _make_id()
+        # Verifikasi garis keturunan Cabang B hanya S0 -> S1 -> S2 -> S3b -> S4b (tanpa S3..S5 main)
+        lineage_b = [n.node_id for n in get_lineage(self.conn, res_4b.node.node_id)]
+        self.assertEqual(lineage_b, [main_nodes[0], main_nodes[1], main_nodes[2], res_3b.node.node_id, res_4b.node.node_id])
+        for main_only in main_nodes[3:]:
+            self.assertNotIn(main_only, lineage_b)
 
-        with write_transaction(db_conn) as c:
-            c.execute(
-                "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index, narrative) "
-                "VALUES (?, ?, ?, ?, 1, ?)",
-                (child_id, sid, bid, root_id, "Giliran pertama."),
+    def test_04_checkout_old_node_restores_historical_state_without_mutating_dag(self) -> None:
+        sid, bid, s0 = _seed_basic_scenario(self.conn)
+        r1 = commit_turn(
+            self.conn,
+            scenario_id=sid,
+            branch_id=bid,
+            parent_node_id=s0,
+            user_action="Aksi 1",
+            turn_response=_make_response("S1 optimis", f"komuter_{sid}", mood=3),
+        )
+        r2 = commit_turn(
+            self.conn,
+            scenario_id=sid,
+            branch_id=bid,
+            parent_node_id=r1.node.node_id,
+            user_action="Aksi 2",
+            turn_response=_make_response("S2 tertekan", f"komuter_{sid}", mood=1),
+        )
+
+        checked_out = checkout_node(self.conn, scenario_id=sid, target_node_id=r1.node.node_id)
+        self.assertEqual(checked_out.head_node_id, r1.node.node_id)
+        komuter_state = next(s for s in checked_out.actor_states if s.actor_id == f"komuter_{sid}")
+        self.assertEqual(komuter_state.mood, 3)
+
+        # Pastikan S2 tetap ada dan mood-nya tetap 1
+        s2_states = get_node_states(self.conn, r2.node.node_id)
+        self.assertEqual(next(s for s in s2_states if s.actor_id == f"komuter_{sid}").mood, 1)
+
+    def test_05_reject_nonexistent_and_cross_scenario_parent_id(self) -> None:
+        sid1, bid1, s0_1 = _seed_basic_scenario(self.conn, scenario_id="scn_satu")
+        sid2, _, s0_2 = _seed_basic_scenario(self.conn, scenario_id="scn_dua")
+
+        with self.assertRaises(NotFoundError):
+            commit_turn(
+                self.conn,
+                scenario_id=sid1,
+                branch_id=bid1,
+                parent_node_id="nd_fiktif_999",
+                user_action="Uji",
+                turn_response=_make_response("Gagal", f"komuter_{sid1}"),
             )
 
-        row = db_conn.execute("SELECT * FROM nodes WHERE node_id = ?", (child_id,)).fetchone()
-        assert row["parent_id"] == root_id
-        assert row["turn_index"] == 1
-
-
-class TestForkImmutability:
-    """Fork cabang tidak mengubah simpul di cabang asal."""
-
-    def test_fork_preserves_original(self, db_conn):
-        sid, bid, root_id = _seed_scenario(db_conn)
-
-        # Tambah 2 simpul di main: S01, S02
-        s01 = _make_id()
-        s02 = _make_id()
-        with write_transaction(db_conn) as c:
-            c.execute(
-                "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index) "
-                "VALUES (?, ?, ?, ?, 1)",
-                (s01, sid, bid, root_id),
-            )
-            c.execute(
-                "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index) "
-                "VALUES (?, ?, ?, ?, 2)",
-                (s02, sid, bid, s01),
+        with self.assertRaises(DAGIntegrityError):
+            commit_turn(
+                self.conn,
+                scenario_id=sid1,
+                branch_id=bid1,
+                parent_node_id=s0_2,
+                user_action="Uji lintas skenario",
+                turn_response=_make_response("Gagal", f"komuter_{sid1}"),
             )
 
-        # Fork dari root_id -> cabang baru
-        fork_bid = _make_id()
-        fork_node = _make_id()
-        with write_transaction(db_conn) as c:
-            c.execute(
-                "INSERT INTO branches (branch_id, scenario_id, name, head_node_id, color) "
-                "VALUES (?, ?, ?, ?, ?)",
-                (fork_bid, sid, "opsi-b", fork_node, "#38BDF8"),
-            )
-            c.execute(
-                "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index) "
-                "VALUES (?, ?, ?, ?, 1)",
-                (fork_node, sid, fork_bid, root_id),
-            )
+    def test_06_reject_self_cycle_and_duplicate_branch_name(self) -> None:
+        sid, bid, s0 = _seed_basic_scenario(self.conn)
 
-        # Verifikasi simpul asli tetap utuh
-        original_nodes = db_conn.execute(
-            "SELECT node_id FROM nodes WHERE branch_id = ? ORDER BY turn_index",
-            (bid,),
-        ).fetchall()
-        original_ids = [r["node_id"] for r in original_nodes]
-        assert original_ids == [root_id, s01, s02], "Fork mengubah simpul cabang asal!"
-
-
-class TestRecursiveCTE:
-    """Recursive CTE menghasilkan garis keturunan yang benar."""
-
-    def test_lineage_from_leaf(self, db_conn):
-        sid, bid, root_id = _seed_scenario(db_conn)
-        s01 = _make_id()
-        s02 = _make_id()
-
-        with write_transaction(db_conn) as c:
-            c.execute(
-                "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index) "
-                "VALUES (?, ?, ?, ?, 1)",
-                (s01, sid, bid, root_id),
-            )
-            c.execute(
-                "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index) "
-                "VALUES (?, ?, ?, ?, 2)",
-                (s02, sid, bid, s01),
+        # Memaksa new_node_id == parent_node_id harus ditolak sebagai siklus
+        with self.assertRaises(DAGIntegrityError):
+            commit_turn(
+                self.conn,
+                scenario_id=sid,
+                branch_id=bid,
+                parent_node_id=s0,
+                user_action="Uji siklus",
+                turn_response=_make_response("Gagal", f"komuter_{sid}"),
+                new_node_id=s0,
             )
 
-        # CTE: dari s02 ke akar
-        rows = db_conn.execute(
-            """
-            WITH RECURSIVE lineage(nid, pid, depth) AS (
-                SELECT node_id, parent_id, 0 FROM nodes WHERE node_id = ?
-                UNION ALL
-                SELECT n.node_id, n.parent_id, l.depth + 1
-                FROM nodes n JOIN lineage l ON n.node_id = l.pid
-            )
-            SELECT nid FROM lineage ORDER BY depth
-            """,
-            (s02,),
-        ).fetchall()
-        lineage_ids = [r["nid"] for r in rows]
-        assert lineage_ids == [s02, s01, root_id]
+        # Nama cabang duplikat (case-insensitive) harus ditolak
+        fork_branch(self.conn, scenario_id=sid, from_node_id=s0, new_branch_name="Rute-Alt")
+        with self.assertRaises(DAGIntegrityError):
+            fork_branch(self.conn, scenario_id=sid, from_node_id=s0, new_branch_name="rute-alt")
 
 
-class TestForeignKeyConstraint:
-    """parent_id fiktif ditolak oleh foreign key constraint."""
+    def test_07_checkout_shared_fork_node_respects_explicit_branch_id(self) -> None:
+        sid, main_bid, s0 = _seed_basic_scenario(self.conn)
+        br_alt = fork_branch(self.conn, scenario_id=sid, from_node_id=s0, new_branch_name="cabang-alt")
+        # S0 adalah simpul bersama; checkout dengan branch_id=br_alt harus menjaga active_branch_id=br_alt
+        checked = checkout_node(self.conn, scenario_id=sid, target_node_id=s0, branch_id=br_alt.branch_id)
+        self.assertEqual(checked.head_node_id, s0)
+        self.assertEqual(checked.active_branch_id, br_alt.branch_id)
+        self.assertNotEqual(checked.active_branch_id, main_bid)
 
-    def test_reject_fake_parent(self, db_conn):
-        sid, bid, _ = _seed_scenario(db_conn)
-        fake_parent = "DOES_NOT_EXIST"
-        with pytest.raises(sqlite3.IntegrityError):
-            with write_transaction(db_conn) as c:
-                c.execute(
-                    "INSERT INTO nodes (node_id, scenario_id, branch_id, parent_id, turn_index) "
-                    "VALUES (?, ?, ?, ?, 1)",
-                    (_make_id(), sid, bid, fake_parent),
-                )
+
+if __name__ == "__main__":
+    unittest.main()

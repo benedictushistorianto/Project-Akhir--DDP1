@@ -113,7 +113,10 @@ whenyhh-ai/
 │   ├── engine/
 │   │   ├── dag_repo.py          # Recursive CTE lineage, commit node, fork_branch (Anggota 1)
 │   │   ├── state_mutator.py     # Core vs State, clamping relasi asimetris, jangkar (Anggota 1)
-│   │   ├── context_compiler.py  # Dynamic Context Compiler O(1) <= 2.200 token (Anggota 2)
+│   │   ├── context_compiler.py  # Dynamic Context Compiler O(1) <= 2.200 token + Anti-Amnesia S162+ (Anggota 2)
+│   │   ├── memory_editor.py     # Memory Editor, Delete/Merge Cabang (Dry-Run Preview -> Confirm) (Anggota 1)
+│   │   ├── seed_loader.py       # Pemuat idempoten 3 skenario bawaan (Anggota 3)
+│   │   ├── exporter.py          # Ekspor lokal JSON & Markdown bersih (Anggota 3)
 │   │   └── sim_pulse.py         # Generator Sim Pulse & Ticking Clock ber-seed (Anggota 2)
 │   ├── llm/
 │   │   ├── client.py            # Klien OpenAI-compatible (Ollama/LM Studio/BYOM) (Anggota 2)
@@ -121,7 +124,8 @@ whenyhh-ai/
 │   ├── routers/
 │   │   ├── scenarios.py         # List, load seed, export JSON/Markdown (Anggota 3)
 │   │   ├── turns.py             # Eksekusi giliran, fork, checkout, payload graf (Anggota 3)
-│   │   └── system.py            # /healthz, /readyz, /api/llm/test, /api/llm/models (Anggota 3)
+│   │   ├── system.py            # /healthz, /readyz, /api/llm/*, /api/vendor/status (Anggota 3)
+│   │   └── memory.py            # /api/memory/*, /api/branches/{delete,merge} (Anggota 3)
 │   └── seeds/
 │       ├── kampus_anti_scam.json
 │       ├── kebijakan_parkir.json
@@ -136,7 +140,11 @@ whenyhh-ai/
 │   │   ├── dag_view.js          # Cytoscape + cytoscape-dagre swimlane click-to-fork (Anggota 4)
 │   │   ├── relation_view.js     # Cytoscape bezier panah asimetris A->B & B->A (Anggota 4)
 │   │   ├── telemetry.js         # Grafik Plotly-basic token O(1) vs O(N^2) (Anggota 4)
-│   │   └── app.js               # State UI, DOMPurify markdown render, T&C gate (Anggota 4)
+│   │   ├── icons.js             # Paket tunggal SVG Lucide outline monochrome (Anggota 4)
+│   │   ├── modals.js            # Formulir modal, Impact Warning Gate, & Cloud Consent Gate (Anggota 4)
+│   │   ├── home_and_folders.js  # Launcher editorial rata kiri & manajemen folderisasi tab (Anggota 4)
+│   │   ├── new_conversation.js  # Wizard 5-Tab percakapan baru & 3 level pengguna (Anggota 4)
+│   │   └── app.js               # Controller state-isolated (launcher/workspace), SSE Verbose HUD, DOMPurify (Anggota 4)
 │   └── vendor/                  # Salinan lokal .min.js agar 100% offline
 ├── tests/                       # 6 suite pytest deterministik + MockLLMAdapter (Anggota 3)
 ├── docs/
@@ -163,7 +171,7 @@ whenyhh-ai/
 **Complexity:** Medium
 
 **Files to create:**
-- `app/db/schema.sql` — Definisi 7 tabel `STRICT` (`scenarios`, `actor_cores`, `branches`, `nodes`, `actor_states`, `relation_edges`, `causal_anchors`) plus indeks `idx_nodes_parent`, `idx_nodes_branch_turn`, dan `idx_anchors_origin`.
+- `app/db/schema.sql` — Definisi 9 tabel `STRICT` (`scenarios`, `actor_cores`, `branches`, `nodes`, `actor_states`, `relation_edges`, `causal_anchors`, `conversation_folders`, `scenario_folders`) plus indeks `idx_nodes_parent`, `idx_nodes_branch_turn`, dan `idx_anchors_origin`.
 - `app/db/connection.py` — *Connection factory* yang mengeksekusi `PRAGMA journal_mode=WAL` saat inisialisasi serta `PRAGMA synchronous=NORMAL`, `PRAGMA busy_timeout=5000`, `PRAGMA foreign_keys=ON`, `PRAGMA cache_size=-16000` di setiap koneksi, dilengkapi *context manager* transaksi `BEGIN IMMEDIATE`.
 - `app/engine/dag_repo.py` — Fungsi `get_lineage(conn, node_id)` menggunakan `WITH RECURSIVE`, `commit_turn(...)`, dan `fork_branch(conn, scenario_id, from_node_id, new_branch_name)`.
 - `app/engine/state_mutator.py` — Fungsi murni Python yang membaca state induk, menerapkan `ActorStateDelta` dan `RelationDelta` secara terpisah untuk `(source, target)`, memvalidasi `actor_id` terhadap `actor_cores` (mengabaikan ID hasil halusinasi), serta melakukan *clamping* deterministik.
@@ -213,7 +221,7 @@ whenyhh-ai/
   4. Maksimal 1x *self-healing retry* memakai ringkasan `exc.errors(include_url=False)`; bila tetap gagal atau `httpx.TimeoutException`, keluarkan **Deterministic Safe Fallback** (narasi teks yang berhasil diselamatkan atau pesan ramah + delta kosong + bendera `is_fallback: true`).
 
 **API Endpoints:**
-- `POST /api/turns` — Menerima `scenario_id`, `parent_node_id`, `branch_id`, `user_action`, `llm_config` (plus header opsional `X-LLM-API-Key`), menjalankan siklus Compiler -> LLM Resilience -> Mutator -> SQLite Commit, lalu mengembalikan `NodeDTO` + telemetri token.
+- `POST /api/turns` & `POST /api/turns/stream` (SSE Verbose Real-Time + heartbeat 1,5d) — Menerima `scenario_id`, `parent_node_id`, `branch_id`, `user_action`, `llm_config` (plus header opsional `X-LLM-API-Key`), menjalankan siklus Compiler -> LLM Resilience -> Mutator -> SQLite Commit, lalu mengembalikan `NodeDTO` + telemetri token.
 - `GET /api/llm/models` — Mengambil daftar model terpasang dari Ollama/LM Studio lokal.
 - `POST /api/llm/test` — Uji koneksi 1 prompt mikro dan mengembalikan status + latensi (ms).
 
@@ -258,7 +266,7 @@ whenyhh-ai/
   /* Text (WCAG AA >= 4.5:1 on #1B1E24) */
   --text-primary: #E6E8EC;
   --text-secondary: #9AA3B2;
-  --text-muted: #707A8C;
+  --text-muted: #8590A2;
 
   /* Single Brand Accent (Non-Purple Teal) */
   --accent-primary: #1F9D8B;
@@ -525,7 +533,7 @@ Implementasi teknis Whenyhh.ai dinyatakan berhasil apabila:
   "commands": {
     "setup": "python -m venv .venv && pip install -r requirements.txt",
     "dev": "uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload",
-    "test": "pytest -v",
+    "test": "uv run pytest -v",
     "typecheck": "",
     "lint": "",
     "build": "./tailwindcss -i ./static/css/input.css -o ./static/css/app.css --minify"

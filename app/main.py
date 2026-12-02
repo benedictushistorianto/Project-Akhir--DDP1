@@ -1,95 +1,74 @@
-"""
-app/main.py — Entry Point FastAPI
-
-Alur kerja:
-1. Lifespan event menginisialisasi database SQLite (init_db) dan
-   memuat seed scenarios saat startup.
-2. StaticFiles melayani folder static/ untuk frontend zero-build.
-3. Router modular di-include dari app/routers/.
-
-Jalankan dengan:
-    uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-"""
+"""Entrypoint Single-Origin FastAPI untuk Whenyhh.ai (bind ketat ke 127.0.0.1:8000)."""
 
 from __future__ import annotations
 
-import os
 from contextlib import asynccontextmanager
-from typing import AsyncGenerator
+import os
+from pathlib import Path
+from typing import AsyncIterator
 
-from fastapi import FastAPI
+from fastapi import FastAPI, Request, Response
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
-from app.db.connection import init_db
-from app.engine.dag_repo import load_seed_scenario
-from app.routers import scenarios, system, turns
+from app.db.connection import DEFAULT_DB_PATH, get_connection, init_db
+from app.engine.seed_loader import ensure_default_seeds
+from app.routers import memory, ollama_manager, scenarios, system, turns
 
+STATIC_DIR = Path(__file__).resolve().parents[1] / "static"
 
-# ── Database path (bisa di-override untuk testing) ───────────
-
-DB_PATH = os.environ.get("WHENYHH_DB_PATH", "whenyhh.db")
-
-# Path ke folder seed JSON
-_SEEDS_DIR = os.path.join(os.path.dirname(__file__), "seeds")
-
-
-# ── Lifespan: init DB + muat seed saat startup ──────────────
 
 @asynccontextmanager
-async def lifespan(app: FastAPI) -> AsyncGenerator[None, None]:
-    """Inisialisasi database, muat 3 seed scenarios, simpan koneksi."""
-    import json as _json
-
-    conn = init_db(app.state.db_path)
-    app.state.db_conn = conn
-
-    # Muat seed scenarios jika folder ada
-    if os.path.isdir(_SEEDS_DIR):
-        for fname in sorted(os.listdir(_SEEDS_DIR)):
-            if fname.endswith(".json"):
-                fpath = os.path.join(_SEEDS_DIR, fname)
-                with open(fpath, encoding="utf-8") as f:
-                    seed_data = _json.load(f)
-                load_seed_scenario(conn, seed_data)
-
+async def lifespan(_app: FastAPI) -> AsyncIterator[None]:
+    """Inisialisasi SQLite WAL/STRICT dan muat 3 skenario bawaan saat server menyala."""
+    db_path = os.environ.get("WHENYHH_DB_PATH", DEFAULT_DB_PATH)
+    init_db(db_path)
+    conn = get_connection(db_path)
+    try:
+        ensure_default_seeds(conn)
+    finally:
+        conn.close()
     yield
-    conn.close()
 
 
-# ── Buat instance FastAPI ────────────────────────────────────
+def create_app() -> FastAPI:
+    application = FastAPI(
+        title="Whenyhh.ai",
+        description="Externalized State Engine O(1) & Git-DAG Branching Scenario Workbench",
+        version="0.1.0",
+        lifespan=lifespan,
+    )
 
-app = FastAPI(
-    title="Whenyhh.ai",
-    description="Workbench visualisasi skenario bercabang dan simulasi keputusan what-if.",
-    version="0.1.0",
-    lifespan=lifespan,
-)
+    # Daftarkan seluruh router API SEBELUM StaticFiles agar /api/* dan /healthz tidak tertimpa
+    application.include_router(system.router)
+    application.include_router(ollama_manager.router)
+    application.include_router(scenarios.router)
+    application.include_router(scenarios.folders_router)
+    application.include_router(turns.router)
+    application.include_router(memory.router)
 
-# Simpan db_path di state agar bisa di-override oleh test
-app.state.db_path = DB_PATH
+    @application.middleware("http")
+    async def no_cache_local_assets(request: Request, call_next) -> Response:
+        response = await call_next(request)
+        path = request.url.path
+        if path in ("/", "/index.html", "/favicon.ico", "/favicon.svg") or path.startswith(("/css/", "/js/")):
+            response.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+            response.headers["Pragma"] = "no-cache"
+            response.headers["Expires"] = "0"
+        return response
+
+    @application.get("/favicon.ico", include_in_schema=False)
+    async def favicon_ico() -> Response:
+        svg_path = STATIC_DIR / "favicon.svg"
+        if svg_path.is_file():
+            return FileResponse(str(svg_path), media_type="image/svg+xml")
+        return Response(status_code=204)
+
+    # Arsitektur Single-Origin lokal: disajikan pada origin yang sama (127.0.0.1)
+    if STATIC_DIR.exists():
+        application.mount("/", StaticFiles(directory=str(STATIC_DIR), html=True), name="static")
+
+    return application
 
 
-# ── Mount static files ───────────────────────────────────────
-
-_static_dir = os.path.join(os.path.dirname(__file__), "..", "static")
-if os.path.isdir(_static_dir):
-    app.mount("/static", StaticFiles(directory=_static_dir), name="static")
-
-
-# ── Include Routers ──────────────────────────────────────────
-
-app.include_router(system.router)
-app.include_router(scenarios.router)
-app.include_router(turns.router)
-
-
-# ── Root Route → index.html ──────────────────────────────────
-
-_index_html = os.path.join(os.path.dirname(__file__), "..", "static", "index.html")
-
-
-@app.get("/", include_in_schema=False)
-async def serve_root():
-    """Sajikan index.html sebagai SPA entry point."""
-    return FileResponse(_index_html, media_type="text/html")
+app = create_app()

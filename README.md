@@ -1,120 +1,39 @@
 # Whenyhh.ai
 
-Workbench visualisasi skenario bercabang dengan Git-DAG, simulasi keputusan *what-if*, dan roleplay interaktif berbasis Externalized State Engine (SQLite + LLM lokal).
+Workbench web lokal untuk visualisasi skenario bercabang, simulasi keputusan *what-if*, dan *roleplay* interaktif berbasis **Externalized State Engine O(1)** (Python FastAPI + SQLite WAL + Git-DAG) dengan antarmuka **Hybrid Discord (Chat Utama) + GitKraken (Percabangan Multi-Lane)**.
 
-**Proyek Kelompok DDP1 — Fasilkom UI | Deadline: 10 Desember 2026**
+## Fitur Utama (Siap Demo Offline & Audit Lengkap)
+- **Externalized State Engine O(1) & Anti-Amnesia S162+:** Plafon input tetap <= 2.200 token, premis S00 terkunci di zona statis (*KV prefix cache*), kuota jangkar bertingkat (*Pinned Canon* S3 vs *Rolling*), dan *Deterministic Lineage Recall*.
+- **Git-DAG Imutabel & Memory Control 2-Tahap:** *Click-to-checkout*, *click-to-fork*, *Edit Core*, *Anchor CRUD*, *Edit State/Relasi/Clocks*, *Merge Cabang*, dan *Hapus Cabang* dengan **Modal Pratinjau Dampak (*Dry-Run* -> *Confirm*)** serta proteksi anti-orphan.
+- **Hybrid Discord + GitKraken Cockpit (Anti-AI-Slop & WCAG AA):** Pengalih skenario kiri, cabang berwarna multi-jalur, feed chat bergaya Discord dengan perintah cepat (`/fork`, `/sim`, `/mode`, `/faq`, `/terms`, `/status`), graf relasi asimetris *bezier*, dan telemetri token O(1).
+- **LLM Lokal 8GB VRAM, GGUF, & BYOM Rp0:** Auto-deteksi **Ollama lokal**, preset **LM Studio**, **Custom GGUF (`llama-server`)**, **BYOM Cloud Gratis** (Groq, Gemini, OpenRouter dengan kunci *ephemeral* `sessionStorage` + persetujuan UU PDP), serta **Mock Offline**.
 
----
+## Menjalankan Aplikasi (3 Perintah Cepat)
 
-## Fitur Utama
+Menggunakan `uv`:
+```bash
+uv sync
+uv run pytest -v
+uv run uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
+```
+Lalu buka **`http://127.0.0.1:8000`** di browser Anda.
 
-- **Git-DAG Imutabel** — setiap giliran (turn) menciptakan simpul baru; cabang bisa di-fork kapan saja
-- **Context Compiler O(1)** — input LLM selalu ≤ 2.200 token terlepas panjang skenario
-- **4-Layer JSON Resilience** — constrained decoding → pembersih think-tag → json-repair → Pydantic guard → Deterministic Safe Fallback
-- **Relasi Aktor Asimetris** — trust, affinity, tension A→B berbeda dari B→A, divisualisasi Cytoscape bezier
-- **Multi-Provider LLM** — Ollama lokal, LM Studio, Groq, OpenRouter, atau BYOM cloud (kunci API ephemeral di sessionStorage)
-- **Ekspor JSON + Markdown** — seluruh skenario bisa diunduh tanpa internet
-- **Offline-first** — semua aset vendor lokal di `static/vendor/`, tanpa CDN
+*(Opsional, sekali saat online, untuk mengunduh bundel penuh `cytoscape.min.js`, `cytoscape-dagre.js`, dan `plotly-basic.min.js` ke `static/vendor/` agar aktif penuh saat Wi-Fi mati:)*
+```bash
+uv run python scripts/fetch_vendor.py
+```
+*(Tanpa perintah di atas pun, seluruh antarmuka berjalan 100% offline dengan renderer Swimlane GitKraken, SVG Bezier Relasi Asimetris, dan Grafik Token O(1) bawaan.)*
 
----
-
-## Instalasi (3 Perintah)
+## Konfigurasi Rekomendasi Ollama (GPU 8GB VRAM + OBS 1080p)
 
 ```bash
-# 1. Buat virtual environment dan install dependensi
-python -m venv .venv
-.venv\Scripts\pip install -r requirements.txt   # Windows
-# atau: .venv/bin/pip install -r requirements.txt  (Linux/Mac)
-
-# 2. Jalankan server (bind lokal, tidak terbuka ke jaringan)
-.venv\Scripts\uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload
-
-# 3. Buka di peramban
-# http://127.0.0.1:8000
+export OLLAMA_FLASH_ATTENTION=1
+export OLLAMA_KV_CACHE_TYPE=q8_0
+export OLLAMA_CONTEXT_LENGTH=4096
+ollama pull qwen2.5:7b
 ```
 
-> **Catatan:** Server harus bind ke `127.0.0.1` (bukan `0.0.0.0`) agar tidak terbuka ke jaringan kampus saat demo OBS.
-
----
-
-## Menjalankan Tes
-
-```bash
-.venv\Scripts\python.exe -m pytest -v
-# Target: 73 passed, 0 failed
-```
-
----
-
-## Kompilasi CSS (opsional, Tailwind v4 Standalone)
-
-Jika Tailwind v4 CLI sudah diunduh ke root proyek:
-
-```bash
-./tailwindcss -i ./static/css/input.css -o ./static/css/app.css --minify
-```
-
-Tanpa langkah ini, server akan menyajikan `input.css` langsung (cukup untuk development).
-
----
-
-## Konfigurasi LLM
-
-| Provider | Base URL Default | Model Default | Kunci API |
-|---|---|---|---|
-| `mock` | — | — | Tidak perlu (untuk demo/tes) |
-| `ollama` | `http://127.0.0.1:11434/v1` | `qwen2.5:7b` | Tidak perlu |
-| `lmstudio` | `http://127.0.0.1:1234/v1` | `local-model` | Tidak perlu |
-| `groq` | `https://api.groq.com/openai/v1` | `llama-3.1-8b-instant` | Diperlukan |
-| `openrouter` | `https://openrouter.ai/api/v1` | model `:free` | Diperlukan |
-| `byom` | URL kustom Anda | Nama model Anda | Opsional |
-
-**Variabel lingkungan Ollama untuk GPU 8GB + OBS:**
-```bash
-OLLAMA_FLASH_ATTENTION=1
-OLLAMA_KV_CACHE_TYPE=q8_0
-OLLAMA_CONTEXT_LENGTH=4096
-```
-
----
-
-## Struktur Proyek
-
-```
-whenyhh.ai/
-├── app/
-│   ├── db/           # connection.py (WAL + PRAGMA), schema.sql
-│   ├── engine/       # dag_repo.py, state_mutator.py, context_compiler.py, sim_pulse.py
-│   ├── llm/          # client.py (OpenAI-compat), resilience.py (4-layer pipeline)
-│   ├── routers/      # scenarios.py, turns.py, system.py
-│   ├── seeds/        # 3 seed JSON Bahasa Indonesia
-│   ├── schemas.py    # Pydantic v2 (FROZEN setelah Hari 2)
-│   └── main.py
-├── static/
-│   ├── css/input.css # Token CSS + layout cockpit
-│   ├── js/           # app.js, api.js, dag_view.js, relation_view.js, telemetry.js
-│   ├── vendor/       # 7 lib JS offline (Cytoscape, Plotly, Marked, dll.)
-│   └── index.html
-├── tests/            # 73 tes pytest (0 failed)
-├── docs/             # PRD + TechDesign
-├── agent_docs/       # Panduan tim
-├── TERMS.md          # Syarat & Ketentuan (UU PDP + SE Menkominfo 9/2023)
-├── MEMORY.md         # Riwayat keputusan proyek
-└── AGENTS.md         # Aturan untuk coding agent
-```
-
----
-
-## Skenario Bawaan
-
-| Skenario | Deskripsi | Aktor |
-|---|---|---|
-| Kampus Anti-Scam | Mahasiswa baru vs jaringan penipuan beasiswa | 4 aktor |
-| Kebijakan Parkir Kampus | Rapat komite parkir kampus UI | 5 aktor |
-| Misteri Pelabuhan 1928 | Fiksi sejarah: investigasi pelabuhan kolonial | 5 aktor |
-
----
-
-## Lisensi & Kontak
-
-Proyek ini dibuat untuk keperluan akademik (DDP1 Fasilkom UI). Lihat `TERMS.md` untuk syarat penggunaan lengkap.
+## Dokumentasi & Tata Kelola
+- `docs/PRD-Whenyhh-ai-MVP.md` & `docs/TechDesign-Whenyhh-ai-MVP.md`
+- `AGENTS.md`, `MEMORY.md`, `REVIEW-CHECKLIST.md`, `agent_docs/`
+- `TERMS.md` & `LICENSE` (MIT)

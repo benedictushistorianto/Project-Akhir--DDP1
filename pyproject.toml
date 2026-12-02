@@ -1,3 +1,28 @@
+[project]
+name = "whenyhh-ai"
+version = "0.1.0"
+description = "Externalized State Engine & Git-DAG Branching Scenario Workbench"
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+    "fastapi>=0.115,<1.0",
+    "uvicorn[standard]>=0.32,<1.0",
+    "pydantic>=2.9,<3.0",
+    "httpx>=0.27,<1.0",
+    "json-repair>=0.30,<1.0",
+]
+
+[dependency-groups]
+dev = [
+    "pytest>=8.3,<9.0",
+]
+
+[tool.uv]
+package = false
+
 [tool.pytest.ini_options]
+pythonpath = ["."]
 testpaths = ["tests"]
-asyncio_mode = "auto"
+filterwarnings = [
+    "ignore:Using `httpx` with `starlette.testclient` is deprecated",
+]

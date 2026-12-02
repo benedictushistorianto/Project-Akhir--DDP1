@@ -1,199 +1,501 @@
-"""
-tests/test_llm_resilience.py — Pipa Ketahanan JSON 4 Lapis
-
-Memverifikasi:
-1. Pembersih tag `...` dan `<|channel>thought`.
-2. json-repair menyelamatkan JSON cacat ringan.
-3. Pydantic extra="forbid" menolak properti asing.
-4. Clamping angka oleh field validator (mood 1..3, trust -5..5, dsb.).
-5. Maks 1x retry, lalu Deterministic Safe Fallback (HTTP 200 semantics,
-   is_fallback=True, delta nol).
-6. Kunci API tidak pernah masuk log/teks respons.
-"""
+"""Uji Suite 4 (Phase 2): Pipa Ketahanan JSON 4 Lapis, No-Think, & Safe Fallback."""
 
 from __future__ import annotations
 
+import asyncio
 import json
+from pathlib import Path
+import sys
+import unittest
 
-import pytest
+ROOT_DIR = Path(__file__).resolve().parents[1]
+if str(ROOT_DIR) not in sys.path:
+    sys.path.insert(0, str(ROOT_DIR))
 
-from app.llm.client import MockLLMAdapter
-from app.llm.resilience import (
-    clean_llm_text,
-    deterministic_safe_fallback,
-    parse_turn_response,
-    run_turn_pipeline,
-)
+from app.llm.client import HARDWARE_PROFILES, LLMCallResult, MockLLMAdapter, build_chat_payload, is_local_url, is_thinking_model, normalize_base_url
+from app.llm.resilience import execute_turn_with_resilience
 from app.schemas import LLMConfig, TurnResponse
 
 
-_GOOD_JSON = json.dumps({
-    "narrative": "Raka menegur vendor.",
-    "actor_deltas": [{"actor_id": "raka", "mood": 9}],  # akan di-clamp ke 3
-    "relation_deltas": [
-        {"source_actor_id": "raka", "target_actor_id": "vendor_dewi",
-         "trust": 12, "tension": -1}  # clamp ke 5 dan 0
+VALID_TURN_DICT = {
+    "narrative": "Bima membuka catatan ongkos harian di atas meja rapat dengan tenang.",
+    "actor_deltas": [
+        {
+            "actor_id": "a_komuter",
+            "location": "Aula",
+            "mood": 2,
+            "energy_delta": -1,
+            "safety_delta": 0,
+            "social_delta": 1,
+            "short_goal": "Meminta skema uji coba",
+        }
     ],
-    "new_anchor": None,
-    "updated_arc_summary": "Teguran pertama.",
-    "suggested_choices": ["Lanjutkan"],
-})
+    "relation_deltas": [
+        {
+            "source_actor_id": "b_keamanan",
+            "target_actor_id": "a_komuter",
+            "trust_delta": 1,
+            "affinity_delta": 0,
+            "tension_delta": -1,
+            "relation_tag": "menghargai_data",
+        }
+    ],
+    "new_anchor": "Data pengeluaran harian mahasiswa diserahkan ke rapat",
+    "updated_arc_summary": "Diskusi mulai berbasis data.",
+    "suggested_choices": ["Ajukan uji coba", "Minta subsidi", "Tutup rapat"],
+}
+
+SAMPLE_MESSAGES = [
+    {"role": "system", "content": "Sistem Whenyhh.ai"},
+    {"role": "user", "content": "Tunjukkan data ongkos harian."},
+]
 
 
-class TestCleaners:
-    """Lapis 2: pembersih artefak berpikir dan code fence."""
+class TestLLMResilience(unittest.TestCase):
+    def setUp(self) -> None:
+        self.cfg = LLMConfig(provider="ollama", base_url="http://127.0.0.1:11434/v1", model="qwen3:8b")
 
-    def test_strips_think_tags(self):
-        raw = (
-            "<think>\n"
-            "menimbang...\n"
-            "</think>\n"
-            + _GOOD_JSON
+    def test_01_valid_json_passes_on_first_attempt_without_repair(self) -> None:
+        client = MockLLMAdapter([json.dumps(VALID_TURN_DICT, ensure_ascii=False)])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=self.cfg,
+            )
         )
-        assert "menimbang" not in clean_llm_text(raw)
-        assert _GOOD_JSON in clean_llm_text(raw)
+        self.assertFalse(res.is_fallback)
+        self.assertEqual(res.attempts, 1)
+        self.assertFalse(res.repaired_layer2)
+        self.assertEqual(res.turn_response.new_anchor, VALID_TURN_DICT["new_anchor"])
 
-    def test_strips_qwen_channel_tag(self):
-        raw = "<|channel>thought\nmerenung\n" + _GOOD_JSON
-        cleaned = clean_llm_text(raw)
-        assert "merenung" not in cleaned
-        assert _GOOD_JSON in cleaned
-
-    def test_strips_code_fence(self):
-        raw = "```json\n" + _GOOD_JSON + "\n```"
-        cleaned = clean_llm_text(raw)
-        assert "```" not in cleaned
-
-    def test_valid_json_parses(self):
-        resp, err = parse_turn_response(_GOOD_JSON)
-        assert err is None
-        assert isinstance(resp, TurnResponse)
-        # Clamping deterministik berjalan
-        assert resp.actor_deltas[0].mood == 3
-        assert resp.relation_deltas[0].trust == 5
-        assert resp.relation_deltas[0].tension == 0
-
-
-class TestJsonRepair:
-    """Lapis 2: json-repair memperbaiki JSON cacat ringan."""
-
-    def test_trailing_comma_repaired(self):
-        bad = _GOOD_JSON.replace('"suggested_choices": ["Lanjutkan"]',
-                                 '"suggested_choices": ["Lanjutkan",]')
-        resp, err = parse_turn_response(bad)
-        assert err is None and resp.suggested_choices == ["Lanjutkan"]
-
-    def test_single_quotes_repaired(self):
-        bad = "{'narrative': 'hijau', 'actor_deltas': []}"
-        resp, err = parse_turn_response(bad)
-        assert err is None
-        assert resp.narrative == "hijau"
-
-
-class TestPydanticGuard:
-    """Lapis 3: extra='forbid' menolak properti asing."""
-
-    def test_unknown_property_rejected(self):
-        bad = json.dumps({
-            "narrative": "x", "actor_deltas": [], "relation_deltas": [],
-            "properti_asing": "harus ditolak",
-        })
-        # json-repair tetap menghasilkan dict lengkap -> Pydantic menolak
-        resp, err = parse_turn_response(bad)
-        assert resp is None
-        assert err is not None
-
-    def test_malformed_beyond_repair_rejected(self):
-        resp, err = parse_turn_response("ini bukan json sama sekali")
-        assert resp is None
-        assert err is not None
-
-
-class TestSafeFallback:
-    """Lapis 4: Deterministic Safe Fallback (status lama dipertahankan)."""
-
-    def test_fallback_preserves_state(self):
-        fb = deterministic_safe_fallback("Narasi terakhir yang terselamat.")
-        assert fb.actor_deltas == []
-        assert fb.relation_deltas == []
-        assert fb.new_anchor is None
-        assert fb.updated_arc_summary == ""
-        assert "terselamat" in fb.narrative.lower() or fb.narrative
-
-    def test_fallback_friendly_when_no_narrative(self):
-        fb = deterministic_safe_fallback()
-        assert fb.narrative  # pesan ramah, bukan kosong
-
-
-class TestPipeline:
-    """Alur penuh: client -> pipa -> outcome."""
-
-    def test_successful_mock_turn(self):
-        messages = [
-            {"role": "system", "content": "sistem"},
-            {"role": "user", "content": "raka: mood 2 | energi 3"},
-        ]
-        outcome = run_turn_pipeline(
-            MockLLMAdapter(), messages,
-            LLMConfig(provider="mock"),
+    def test_02_think_tags_and_markdown_fences_cleaned_at_layer2(self) -> None:
+        wrapped = (
+            "<think>Saya harus menghitung delta dengan hati-hati...</think>\n"
+            "<|channel>thought\nrencana singkat\n<|message>\n"
+            "```json\n"
+            + json.dumps(VALID_TURN_DICT, ensure_ascii=False)
+            + "\n```"
         )
-        assert outcome.is_fallback is False
-        assert isinstance(outcome.turn_response, TurnResponse)
-
-    def test_corrupt_client_falls_back_after_one_retry(self):
-        """Klien corrupt: 1 retry (percobaan 2) lalu safe fallback."""
-        client = MockLLMAdapter(corrupt=True)
-        seen_user_msgs: list[str] = []
-
-        orig = client.complete
-        def _counting(messages, config, **kw):
-            seen_user_msgs.append(messages[-1]["content"])
-            return orig(messages, config, **kw)
-        client.complete = _counting
-
-        outcome = run_turn_pipeline(
-            client,
-            [{"role": "system", "content": "s"},
-             {"role": "user", "content": "u"}],
-            LLMConfig(provider="mock"),
+        client = MockLLMAdapter([wrapped])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=self.cfg,
+            )
         )
-        # Maksimal 2 panggilan (percobaan + 1 retry)
-        assert len(seen_user_msgs) == 2
-        assert outcome.is_fallback is True
-        # Retry menambahkan petunjuk perbaikan ke pesan user
-        assert "PERBAIKAN" in seen_user_msgs[1]
-        assert "PERBAIKAN" not in seen_user_msgs[0]
+        self.assertFalse(res.is_fallback)
+        self.assertEqual(res.attempts, 1)
+        self.assertTrue(res.repaired_layer2)
+        self.assertIn("Bima membuka catatan", res.turn_response.narrative)
 
-    def test_http_error_falls_back(self, monkeypatch):
-        """Klien gagal jaringan -> safe fallback, bukan HTTP 500."""
-
-        class _Broken:
-            def complete(self, messages, config, **kw):
-                from app.llm.client import LLMResult
-                return LLMResult(ok=False, error="connection refused")
-
-        outcome = run_turn_pipeline(
-            _Broken(),
-            [{"role": "system", "content": "s"},
-             {"role": "user", "content": "u"}],
-            LLMConfig(provider="ollama"),
-            rescued_narrative="Narasi sebelum gagal.",
+    def test_03_trailing_comma_and_missing_closing_brace_repaired_without_retry(self) -> None:
+        malformed = (
+            '{"narrative": "Rapat berjalan lancar meski tegang.", '
+            '"actor_deltas": [], '
+            '"relation_deltas": [], '
+            '"new_anchor": null, '
+            '"updated_arc_summary": "Rapat lanjut.", '
+            '"suggested_choices": ["Opsi A", "Opsi B",], '
         )
-        assert outcome.is_fallback is True
-        assert outcome.turn_response.actor_deltas == []
-        assert "sebelum gagal" in outcome.turn_response.narrative
+        client = MockLLMAdapter([malformed])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=self.cfg,
+            )
+        )
+        self.assertFalse(res.is_fallback)
+        self.assertEqual(res.attempts, 1)
+        self.assertTrue(res.repaired_layer2)
+        self.assertEqual(res.turn_response.suggested_choices, ["Opsi A", "Opsi B"])
+
+    def test_04_schema_error_recovers_via_single_self_healing_retry(self) -> None:
+        bad_schema = json.dumps(
+            {
+                "narrative": "Ada kesalahan skema.",
+                "actor_deltas": [],
+                "relation_deltas": [],
+                "extra_liar": True,
+            }
+        )
+        client = MockLLMAdapter([bad_schema, json.dumps(VALID_TURN_DICT, ensure_ascii=False)])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=self.cfg,
+            )
+        )
+        self.assertFalse(res.is_fallback)
+        self.assertEqual(res.attempts, 2)
+        self.assertEqual(len(client.recorded_calls), 2)
+        retry_user_msg = client.recorded_calls[1]["messages"][-1]["content"]
+        self.assertIn("gagal validasi skema", retry_user_msg)
+
+    def test_05_double_failure_returns_deterministic_safe_fallback_preserving_arc(self) -> None:
+        bad1 = "Ini bukan JSON sama sekali, hanya prosa panjang tentang rapat kampus."
+        bad2 = "Masih bukan JSON yang valid."
+        client = MockLLMAdapter([bad1, bad2])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=self.cfg,
+                previous_arc_summary="Ringkasan lama yang harus terjaga.",
+            )
+        )
+        self.assertTrue(res.is_fallback)
+        self.assertEqual(res.attempts, 2)
+        self.assertIsNotNone(res.fallback_notice)
+        self.assertEqual(res.turn_response.actor_deltas, [])
+        self.assertEqual(res.turn_response.relation_deltas, [])
+        self.assertEqual(res.turn_response.updated_arc_summary, "Ringkasan lama yang harus terjaga.")
+        self.assertIn("Masih bukan JSON", res.turn_response.narrative)
+
+    def test_06_timeout_exception_returns_safe_fallback_without_raising(self) -> None:
+        client = MockLLMAdapter([TimeoutError("Simulasi timeout Ollama 45s")])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=self.cfg,
+                previous_arc_summary="Ringkasan sebelum timeout.",
+            )
+        )
+        self.assertTrue(res.is_fallback)
+        self.assertEqual(res.attempts, 1)
+        self.assertIn("TimeoutError", res.fallback_notice or "")
+        self.assertEqual(res.turn_response.actor_deltas, [])
+        self.assertEqual(res.turn_response.updated_arc_summary, "Ringkasan sebelum timeout.")
+
+    def test_07_ollama_qwen3_payload_disables_thinking_and_sets_num_ctx(self) -> None:
+        payload = build_chat_payload(
+            messages=SAMPLE_MESSAGES,
+            json_schema=TurnResponse.model_json_schema(),
+            config=LLMConfig(
+                provider="ollama",
+                base_url="http://127.0.0.1:11434/v1",
+                model="qwen3:8b",
+                num_ctx=4096,
+                disable_thinking=True,
+            ),
+        )
+        self.assertIs(payload.get("think"), False)
+        self.assertEqual(payload.get("options"), {"num_ctx": 4096})
+        self.assertEqual(payload["response_format"]["type"], "json_schema")
 
 
-class TestApiKeyHygiene:
-    """Kunci API tidak bocor ke mana pun yang tercatat."""
+    def test_08_lmstudio_payload_flattens_refs_and_sets_max_tokens(self) -> None:
+        payload = build_chat_payload(
+            messages=SAMPLE_MESSAGES,
+            json_schema=TurnResponse.model_json_schema(),
+            config=LLMConfig(
+                provider="lmstudio",
+                base_url="http://127.0.0.1:1235/v1",
+                model="qwen3-8b-instruct",
+                disable_thinking=True,
+            ),
+        )
+        self.assertEqual(payload.get("max_tokens"), 1024)
+        schema_str = json.dumps(payload["response_format"]["json_schema"]["schema"])
+        self.assertNotIn("$defs", schema_str)
+        self.assertNotIn("$ref", schema_str)
 
-    def test_fallback_note_has_no_key(self):
-        fb = deterministic_safe_fallback()
-        assert "X-LLM-API-Key" not in fb.narrative
-        assert "Authorization" not in fb.narrative
+    def test_09_lmstudio_retry_switches_to_plain_mode_after_schema_failure(self) -> None:
+        lm_cfg = LLMConfig(
+            provider="lmstudio",
+            base_url="http://127.0.0.1:1235/v1",
+            model="qwen2.5-7b-instruct",
+        )
+        bad_first = '{"narrative": "terpotong"}'
+        client = MockLLMAdapter([bad_first, json.dumps(VALID_TURN_DICT, ensure_ascii=False)])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=lm_cfg,
+            )
+        )
+        self.assertFalse(res.is_fallback)
+        self.assertEqual(res.attempts, 2)
+        self.assertEqual(client.recorded_calls[0]["response_format_mode"], "json_schema")
+        self.assertEqual(client.recorded_calls[1]["response_format_mode"], "none")
 
-    def test_fallback_response_serializes_clean(self):
-        fb = deterministic_safe_fallback()
-        dumped = json.dumps(fb.model_dump(), ensure_ascii=False)
-        assert "Bearer" not in dumped
-        assert "X-LLM-API-Key" not in dumped
+
+    def test_10_normalize_base_url_fixes_localhost_ipv6_and_missing_v1(self) -> None:
+        self.assertEqual(
+            normalize_base_url("http://localhost:1234", "lmstudio"),
+            "http://127.0.0.1:1234/v1",
+        )
+        self.assertEqual(
+            normalize_base_url("http://localhost:1235/v1/", "lmstudio"),
+            "http://127.0.0.1:1235/v1",
+        )
+        self.assertEqual(
+            normalize_base_url("http://127.0.0.1:11434", "ollama"),
+            "http://127.0.0.1:11434/v1",
+        )
+        self.assertTrue(is_local_url("http://127.0.0.1:1234/v1"))
+        self.assertTrue(is_local_url("http://localhost:1234/v1"))
+        self.assertFalse(is_local_url("https://api.groq.com/openai/v1"))
+
+    def test_11_streaming_emits_verbose_events_and_records_steps(self) -> None:
+        client = MockLLMAdapter([json.dumps(VALID_TURN_DICT, ensure_ascii=False)])
+        events: list[dict] = []
+
+        async def _capture(ev: dict) -> None:
+            events.append(ev)
+
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=LLMConfig(provider="lmstudio", base_url="http://127.0.0.1:1234/v1", model="qwen2.5-7b"),
+                on_event=_capture,
+            )
+        )
+        self.assertFalse(res.is_fallback)
+        stages = [e.get("stage") for e in events]
+        self.assertIn("llm_connect", stages)
+        self.assertIn("writing", stages)
+        self.assertIn("validating", stages)
+        self.assertGreaterEqual(len(res.steps), 2)
+
+
+    def test_12_thinking_only_model_gets_expanded_max_tokens_and_reasoning_budget(self) -> None:
+        self.assertTrue(is_thinking_model("qwen3-4b-thinking-2507"))
+        self.assertFalse(is_thinking_model("qwen3-8b-instruct"))
+
+        payload = build_chat_payload(
+            messages=SAMPLE_MESSAGES,
+            json_schema=TurnResponse.model_json_schema(),
+            config=LLMConfig(
+                provider="custom",
+                base_url="http://127.0.0.1:8080/v1",
+                model="qwen3-4b-thinking-2507",
+                num_ctx=4096,
+                disable_thinking=True,
+            ),
+        )
+        self.assertGreaterEqual(payload["max_tokens"], 3072)
+        self.assertEqual(payload.get("reasoning_budget"), 384)
+
+    def test_13_thinking_truncation_never_leaks_english_cot_into_narrative_fallback(self) -> None:
+        cot = "Okay, so the user mentioned that the previous JSON output failed validation. Let me think..."
+        trunc1 = LLMCallResult(
+            raw_text="",
+            prompt_tokens=1016,
+            completion_tokens=0,
+            latency_ms=5000,
+            model="qwen3-4b-thinking-2507",
+            provider="custom",
+            used_response_format="json_schema",
+            reasoning_tokens=999,
+            reasoning_text=cot,
+            ttft_ms=500,
+            tokens_per_sec=200.0,
+        )
+        trunc2 = LLMCallResult(
+            raw_text="",
+            prompt_tokens=1050,
+            completion_tokens=0,
+            latency_ms=5200,
+            model="qwen3-4b-thinking-2507",
+            provider="custom",
+            used_response_format="json_schema",
+            reasoning_tokens=1100,
+            reasoning_text=cot,
+            ttft_ms=480,
+            tokens_per_sec=200.0,
+        )
+        client = MockLLMAdapter([trunc1, trunc2])
+        cfg = LLMConfig(
+            provider="custom",
+            base_url="http://127.0.0.1:8080/v1",
+            model="qwen3-4b-thinking-2507",
+            num_ctx=4096,
+        )
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=cfg,
+                previous_arc_summary="Ringkasan tetap aman.",
+            )
+        )
+        self.assertTrue(res.is_fallback)
+        self.assertEqual(res.attempts, 2)
+        self.assertNotIn("Okay, so the user", res.turn_response.narrative)
+        self.assertIn("Model berpikir", res.turn_response.narrative)
+        self.assertEqual(res.turn_response.updated_arc_summary, "Ringkasan tetap aman.")
+        self.assertGreaterEqual(client.recorded_calls[1]["max_tokens"], 3072)
+        self.assertIn("Berpikirlah sangat singkat", client.recorded_calls[1]["messages"][-1]["content"])
+
+
+    def test_14_high_vram_custom_token_limits_and_hardware_profiles(self) -> None:
+        for prof in ("cpu_low", "vram_8gb", "vram_12gb", "vram_16gb", "vram_24gb", "vram_48gb_plus", "custom_pc"):
+            self.assertIn(prof, HARDWARE_PROFILES)
+
+        cfg_24gb = LLMConfig(
+            provider="ollama",
+            base_url="http://127.0.0.1:11434/v1",
+            model="qwen3:32b-q4",
+            num_ctx=32768,
+            max_input_tokens=10000,
+            max_output_tokens=4096,
+            reasoning_budget=2048,
+            token_warning_threshold_pct=80,
+            sliding_window_turns=8,
+            max_anchors=30,
+            hardware_profile="vram_24gb",
+            gpu_vram_gb=24,
+            system_ram_gb=32,
+            disable_thinking=True,
+        )
+        payload = build_chat_payload(
+            messages=SAMPLE_MESSAGES,
+            json_schema=TurnResponse.model_json_schema(),
+            config=cfg_24gb,
+        )
+        self.assertEqual(payload["options"]["num_ctx"], 32768)
+        self.assertEqual(payload["max_tokens"], 4096)
+
+        cfg_48gb_thinking = LLMConfig(
+            provider="custom",
+            base_url="http://127.0.0.1:8080/v1",
+            model="qwen3-32b-thinking",
+            num_ctx=65536,
+            max_input_tokens=16384,
+            max_output_tokens=8192,
+            reasoning_budget=3072,
+            hardware_profile="vram_48gb_plus",
+            gpu_vram_gb=48,
+            system_ram_gb=64,
+            disable_thinking=True,
+        )
+        p2 = build_chat_payload(
+            messages=SAMPLE_MESSAGES,
+            json_schema=TurnResponse.model_json_schema(),
+            config=cfg_48gb_thinking,
+        )
+        self.assertEqual(p2["max_tokens"], 8192)
+        self.assertEqual(p2["reasoning_budget"], 3072)
+
+
+    def test_15_disable_token_limits_omits_max_tokens_and_allows_zero_threshold(self) -> None:
+        cfg_free = LLMConfig(
+            provider="ollama",
+            base_url="http://127.0.0.1:11434/v1",
+            model="qwen3-4b-thinking-2507",
+            num_ctx=16384,
+            token_warning_threshold_pct=0,
+            token_threshold_enabled=False,
+            enforce_token_limit=False,
+        )
+        self.assertEqual(cfg_free.token_warning_threshold_pct, 0)
+        self.assertFalse(cfg_free.token_threshold_enabled)
+        self.assertFalse(cfg_free.enforce_token_limit)
+
+        payload = build_chat_payload(
+            messages=SAMPLE_MESSAGES,
+            json_schema=TurnResponse.model_json_schema(),
+            config=cfg_free,
+        )
+        self.assertNotIn("max_tokens", payload)
+        self.assertNotIn("reasoning_budget", payload)
+        self.assertEqual(payload["options"]["num_ctx"], 16384)
+
+    def test_16_unlimited_local_auto_expands_ollama_num_ctx_and_strict_schema_includes_new_anchor(self) -> None:
+        long_prompt = [{"role": "system", "content": "Aturan " * 900}, {"role": "user", "content": "Riwayat " * 1500}]
+        cfg_free_small_ctx = LLMConfig(
+            provider="ollama",
+            base_url="http://127.0.0.1:11434/v1",
+            model="qwen3:8b",
+            num_ctx=4096,
+            enforce_token_limit=False,
+        )
+        payload = build_chat_payload(
+            messages=long_prompt,
+            json_schema=TurnResponse.model_json_schema(),
+            config=cfg_free_small_ctx,
+        )
+        # num_ctx harus otomatis meluas agar prompt panjang tidak menggusur system prompt JSON
+        self.assertGreater(payload["options"]["num_ctx"], 4096)
+        # Strict JSON schema wajib mencantumkan new_anchor dalam required agar GBNF lokal tidak 400
+        req_keys = payload["response_format"]["json_schema"]["schema"]["required"]
+        self.assertIn("new_anchor", req_keys)
+        self.assertIn("narrative", req_keys)
+
+    def test_17_orphan_close_think_multi_json_and_unclosed_fence_recover_cleanly(self) -> None:
+        orphan_think_and_multi = (
+            'Okay I need to output {"actor_id": "bima"} first.\n'
+            'Let me double check...</think>\n'
+            'Berikut JSON responsnya {format standar}:\n'
+            '```json\n'
+            + json.dumps(VALID_TURN_DICT, ensure_ascii=False)
+        )
+        client = MockLLMAdapter([orphan_think_and_multi])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=LLMConfig(
+                    provider="lmstudio",
+                    base_url="http://127.0.0.1:1234/v1",
+                    model="qwen3-4b-thinking-2507",
+                    enforce_token_limit=False,
+                ),
+            )
+        )
+        self.assertFalse(res.is_fallback)
+        self.assertEqual(res.attempts, 1)
+        self.assertIn("Bima membuka catatan", res.turn_response.narrative)
+
+    def test_18_local_model_partial_json_and_extra_keys_coerced_without_stopping_chat(self) -> None:
+        # Model lokal mengembalikan ekstra key, null deltas, mood teks, dan choices berbentuk dict
+        messy_json = json.dumps(
+            {
+                "thinking": "rencana",
+                "narrative": "Bima menaruh berkas audit di meja dan menatap Ibu Ratna.",
+                "actor_deltas": [
+                    {"actor_id": "a_komuter", "location": "Aula", "mood": "optimis", "energy_delta": "+1"}
+                ],
+                "relation_deltas": None,
+                "updated_arc_summary": None,
+                "choices": [{"text": "Minta salinan berkas"}, {"label": "Tanyakan anggaran"}],
+            },
+            ensure_ascii=False,
+        )
+        client = MockLLMAdapter([messy_json, messy_json])
+        res = asyncio.run(
+            execute_turn_with_resilience(
+                client=client,
+                messages=SAMPLE_MESSAGES,
+                config=LLMConfig(
+                    provider="ollama",
+                    base_url="http://127.0.0.1:11434/v1",
+                    model="qwen2.5:7b",
+                    enforce_token_limit=False,
+                ),
+                previous_arc_summary="Ringkasan sebelumnya terjaga.",
+            )
+        )
+        self.assertFalse(res.is_fallback)
+        self.assertIn("Bima menaruh berkas audit", res.turn_response.narrative)
+        self.assertEqual(res.turn_response.actor_deltas[0].mood, 3)
+        self.assertEqual(res.turn_response.actor_deltas[0].energy_delta, 1)
+        self.assertEqual(res.turn_response.updated_arc_summary, "Ringkasan sebelumnya terjaga.")
+        self.assertEqual(res.turn_response.suggested_choices, ["Minta salinan berkas", "Tanyakan anggaran"])
+
+    def test_19_normalize_base_url_blocks_non_http_schemes(self) -> None:
+        with self.assertRaises(ValueError):
+            normalize_base_url("file:///etc/passwd", "custom")
+        with self.assertRaises(ValueError):
+            normalize_base_url("gopher://127.0.0.1:6379/_INFO", "custom")
+
+
+if __name__ == "__main__":
+    unittest.main()

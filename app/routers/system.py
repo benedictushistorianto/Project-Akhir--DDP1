@@ -1,150 +1,269 @@
-"""
-app/routers/system.py — Endpoint Kesehatan dan Utilitas Sistem
-
-Endpoint:
-- GET  /healthz          -> {"status": "ok"} selalu (liveness probe)
-- GET  /readyz           -> {"status": "ready", "db": true/false}
-- GET  /api/llm/models   -> daftar model dari provider aktif ([] jika gagal)
-- POST /api/llm/test     -> uji konektivitas LLM: {"ok": bool, "latency_ms": int}
-
-Catatan:
-- /api/llm/models dan /api/llm/test menggunakan httpx.AsyncClient (async IO).
-- X-LLM-API-Key dari header diteruskan ke provider; TIDAK pernah dilog.
-- Timeout 3 detik agar UI tidak tergantung lama jika provider mati.
-"""
+"""Endpoint sistem & gerbang BYOM (/healthz, /readyz, /api/llm/*)."""
 
 from __future__ import annotations
 
-import time
+from datetime import datetime, timezone
+import sqlite3
+from typing import Any
+import uuid
 
-import httpx
-from fastapi import APIRouter, Request
+from fastapi import APIRouter, Depends, HTTPException, Query, status
+from fastapi.security import APIKeyHeader
 
-from app.llm.client import PROVIDER_PRESETS
-from app.schemas import LLMConfig
+from app.db.connection import get_db, write_transaction
+from app.llm.client import (
+    HARDWARE_PROFILES,
+    PROVIDER_PRESETS,
+    BaseLLMClient,
+    OpenAICompatibleClient,
+    get_llm_client,
+)
+from app.schemas import LLMConfig, LLMProvider, LLMTestResponse, MacroDTO, MacroUpsertRequest
 
 router = APIRouter(tags=["system"])
-
-_MODELS_TIMEOUT_S = 3.0  # detik, agar UI responsif
-_TEST_TIMEOUT_S = 10.0   # detik, uji prompt mikro
+api_key_header = APIKeyHeader(name="X-LLM-API-Key", auto_error=False)
 
 
 @router.get("/healthz")
-async def healthz() -> dict:
-    """Liveness probe: selalu mengembalikan 200 OK."""
-    return {"status": "ok"}
+async def healthz() -> dict[str, str]:
+    """Liveness probe ringan tanpa menyentuh LLM."""
+    return {"status": "ok", "app": "Whenyhh.ai", "version": "0.1.0"}
 
 
 @router.get("/readyz")
-async def readyz(request: Request) -> dict:
-    """Readiness probe: cek apakah database tersedia."""
-    db_ok = False
+async def readyz(conn: sqlite3.Connection = Depends(get_db)) -> dict[str, Any]:
+    """Readiness probe memverifikasi koneksi SQLite WAL dan skema tabel."""
     try:
-        conn = request.app.state.db_conn
-        row = conn.execute("SELECT 1").fetchone()
-        db_ok = row is not None
-    except Exception:
-        pass
-    return {"status": "ready" if db_ok else "not_ready", "db": db_ok}
+        conn.execute("SELECT 1;").fetchone()
+        count_row = conn.execute("SELECT COUNT(*) AS cnt FROM scenarios;").fetchone()
+        journal_row = conn.execute("PRAGMA journal_mode;").fetchone()
+    except Exception as exc:
+        raise HTTPException(status_code=503, detail=f"Basis data belum siap: {type(exc).__name__}")
+    return {
+        "status": "ready",
+        "sqlite_version": sqlite3.sqlite_version,
+        "journal_mode": journal_row[0] if journal_row else "unknown",
+        "scenarios_count": int(count_row["cnt"]) if count_row else 0,
+    }
+
+
+@router.get("/api/llm/presets")
+async def get_llm_presets() -> dict[str, Any]:
+    """Daftar preset Ollama lokal, LM Studio, BYOM gratis, dan Mock beserta catatan privasi."""
+    return {"presets": PROVIDER_PRESETS, "hardware_profiles": HARDWARE_PROFILES}
 
 
 @router.get("/api/llm/models")
-async def list_llm_models(request: Request) -> dict:
-    """Ambil daftar model dari provider aktif.
-
-    Mencoba GET {base_url}/models dengan timeout 3 detik.
-    Mengembalikan {"models": [...]} atau {"models": [], "error": "..."}.
-    X-LLM-API-Key tidak pernah dilog.
-    """
-    # Baca config provider dari header custom (opsional)
-    provider = request.headers.get("X-LLM-Provider", "ollama")
-    api_key = request.headers.get("X-LLM-API-Key", "")
-    base_url_header = request.headers.get("X-LLM-Base-Url", "")
-
-    preset = PROVIDER_PRESETS.get(provider, PROVIDER_PRESETS["ollama"])
-    base_url = base_url_header or preset["base_url"]
-
-    headers: dict[str, str] = {}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
+async def list_llm_models(
+    provider: LLMProvider = Query("ollama"),
+    base_url: str | None = Query(None),
+    api_key: str | None = Depends(api_key_header),
+) -> dict[str, Any]:
+    """Pindai model terpasang dari Ollama/LM Studio lokal atau endpoint kompatibel."""
+    preset = PROVIDER_PRESETS[provider]
+    cfg = LLMConfig(
+        provider=provider,
+        base_url=base_url or preset["base_url"],
+        model=preset["default_model"],
+    )
+    client = OpenAICompatibleClient()
     try:
-        async with httpx.AsyncClient(timeout=_MODELS_TIMEOUT_S) as client:
-            resp = await client.get(
-                f"{base_url.rstrip('/')}/models",
-                headers=headers,
-            )
-        if resp.status_code != 200:
-            return {"models": [], "error": f"HTTP {resp.status_code}"}
-        data = resp.json()
-        # OpenAI format: {"data": [{"id": "..."}, ...]}
-        raw_models = data.get("data", data.get("models", []))
-        model_ids = [
-            m["id"] if isinstance(m, dict) else str(m)
-            for m in raw_models
-        ]
-        return {"models": model_ids}
-    except httpx.TimeoutException:
-        return {"models": [], "error": "timeout"}
-    except Exception as e:
-        return {"models": [], "error": f"{type(e).__name__}: {str(e)[:120]}"}
+        models = await client.list_models(cfg, api_key=api_key)
+        return {"ok": True, "provider": provider, "models": models}
+    except Exception as exc:
+        return {
+            "ok": False,
+            "provider": provider,
+            "models": [preset["default_model"]],
+            "warning": f"Gagal memindai model ({type(exc).__name__}); menampilkan model rekomendasi.",
+        }
 
 
-@router.post("/api/llm/test")
-async def test_llm_connection(body: LLMConfig, request: Request) -> dict:
-    """Uji konektivitas LLM dengan mengirim 1 prompt mikro.
+@router.post("/api/llm/test", response_model=LLMTestResponse)
+async def test_llm_connection(
+    config: LLMConfig,
+    api_key: str | None = Depends(api_key_header),
+    client: BaseLLMClient = Depends(get_llm_client),
+) -> LLMTestResponse:
+    """Uji koneksi 1 prompt mikro ke LLM lokal atau BYOM tanpa menyimpan kunci API."""
+    if isinstance(client, OpenAICompatibleClient):
+        return await client.test_connection(config, api_key=api_key)
+    return LLMTestResponse(
+        ok=True,
+        provider=config.provider,
+        model=config.model,
+        latency_ms=1,
+        message=f"Adaptor pengujian aktif untuk {config.provider} ({config.model}).",
+    )
+@router.get("/api/vendor/status")
+async def get_vendor_status() -> dict[str, Any]:
+    """Laporkan pustaka JS offline yang tersedia di static/vendor/ tanpa memicu 404 di browser."""
+    from pathlib import Path
 
-    Mengembalikan {"ok": bool, "latency_ms": int, "error": str|null}.
-    X-LLM-API-Key tidak pernah dilog; hanya hidup di memori request ini.
-    """
-    api_key = request.headers.get("X-LLM-API-Key", "")
-
-    # Provider mock: selalu sukses (untuk tes & demo offline)
-    if body.provider == "mock":
-        return {"ok": True, "latency_ms": 1, "error": None}
-
-    preset = PROVIDER_PRESETS.get(body.provider, PROVIDER_PRESETS["ollama"])
-    base_url = body.base_url or preset["base_url"]
-    model = body.model_name or preset.get("model_name", "qwen2.5:7b")
-
-    headers: dict[str, str] = {"Content-Type": "application/json"}
-    if api_key:
-        headers["Authorization"] = f"Bearer {api_key}"
-
-    # Payload minimal — 1 token output
-    payload = {
-        "model": model,
-        "messages": [{"role": "user", "content": "ping"}],
-        "max_tokens": 1,
-        "temperature": 0.0,
+    vendor_dir = Path(__file__).resolve().parents[2] / "static" / "vendor"
+    files = {
+        "cytoscape": (vendor_dir / "cytoscape.min.js").is_file(),
+        "cytoscape_dagre": (vendor_dir / "cytoscape-dagre.js").is_file(),
+        "plotly": (vendor_dir / "plotly-basic.min.js").is_file(),
+        "marked": (vendor_dir / "marked.min.js").is_file(),
+        "purify": (vendor_dir / "purify.min.js").is_file(),
     }
-    # Qwen thinking off
-    if body.provider == "ollama" and model.lower().startswith(("qwen3", "qwen2.5")):
-        payload["think"] = False
+    return {"available": files}
+DEFAULT_SYSTEM_MACROS: list[tuple[str, str, str, str]] = [
+    ("sys_new_conv", "new_conversation", "Tambah Percakapan Baru", "Alt+T"),
+    ("sys_new_branch", "new_branch", "Tambah Cabang Baru (Fork)", "Ctrl+Shift+B"),
+    ("sys_new_folder", "new_folder", "Buat Folder Percakapan Baru", "Ctrl+Shift+F"),
+    ("sys_open_launcher", "open_launcher", "Buka Halaman Beranda", "Ctrl+Shift+H"),
+    ("sys_toggle_rail", "toggle_rail", "Rentangkan / Lipat Panel Percakapan Kiri", "Ctrl+B"),
+    ("sys_toggle_insp", "toggle_inspector", "Lipat / Buka Panel Inspektor Kanan", "Ctrl+Shift+I"),
+    ("sys_edit_memory", "edit_memory", "Buka Edit Memori Cabang", "Ctrl+Shift+E"),
+    ("sys_open_model", "open_model", "Buka Pengaturan Model AI", "Ctrl+Shift+M"),
+    ("sys_toggle_verbose", "toggle_verbose", "Aktifkan / Matikan Log Verbose", "Ctrl+Shift+V"),
+    ("sys_cycle_view", "cycle_view", "Ganti Mode Tampilan (Chat / Split / Graf)", "Ctrl+Shift+G"),
+    ("sys_open_macros", "open_macros", "Buka Halaman Kustomisasi Makro", "Ctrl+Shift+K"),
+]
 
-    t0 = time.perf_counter()
-    try:
-        async with httpx.AsyncClient(timeout=_TEST_TIMEOUT_S) as client:
-            resp = await client.post(
-                f"{base_url.rstrip('/')}/chat/completions",
-                json=payload,
-                headers=headers,
+
+def _ensure_default_macros(conn: sqlite3.Connection) -> None:
+    cnt = conn.execute("SELECT COUNT(*) FROM user_macros;").fetchone()[0]
+    if cnt > 0:
+        return
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with write_transaction(conn):
+        for mid, akey, lbl, sc in DEFAULT_SYSTEM_MACROS:
+            conn.execute(
+                """
+                INSERT OR IGNORE INTO user_macros
+                    (macro_id, action_key, label, shortcut, category, command_text, is_enabled, updated_at)
+                VALUES (?, ?, ?, ?, 'system', '', 1, ?);
+                """,
+                (mid, akey, lbl, sc, now),
             )
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        if resp.status_code == 200:
-            return {"ok": True, "latency_ms": latency_ms, "error": None}
-        return {
-            "ok": False,
-            "latency_ms": latency_ms,
-            "error": f"HTTP {resp.status_code}",
-        }
-    except httpx.TimeoutException:
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        return {"ok": False, "latency_ms": latency_ms, "error": "timeout"}
-    except Exception as e:
-        latency_ms = int((time.perf_counter() - t0) * 1000)
-        return {
-            "ok": False,
-            "latency_ms": latency_ms,
-            "error": f"{type(e).__name__}: {str(e)[:120]}",
-        }
+
+
+def _row_to_macro(row: sqlite3.Row) -> MacroDTO:
+    return MacroDTO(
+        macro_id=row["macro_id"],
+        action_key=row["action_key"],
+        label=row["label"],
+        shortcut=row["shortcut"],
+        category=row["category"],
+        command_text=row["command_text"],
+        is_enabled=bool(row["is_enabled"]),
+        updated_at=row["updated_at"],
+    )
+
+
+@router.get("/api/macros", response_model=list[MacroDTO])
+async def list_macros(conn: sqlite3.Connection = Depends(get_db)) -> list[MacroDTO]:
+    """Daftar seluruh makro & pintasan keyboard (otomatis mengisi bawaan bila kosong)."""
+    _ensure_default_macros(conn)
+    rows = conn.execute(
+        """
+        SELECT * FROM user_macros
+        ORDER BY CASE WHEN category = 'system' THEN 0 ELSE 1 END, macro_id ASC;
+        """
+    ).fetchall()
+    return [_row_to_macro(r) for r in rows]
+
+
+@router.put("/api/macros", response_model=MacroDTO)
+async def upsert_macro(
+    req: MacroUpsertRequest,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> MacroDTO:
+    """Simpan atau perbarui pintasan makro di SQLite lokal."""
+    _ensure_default_macros(conn)
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    mid = req.macro_id or f"usr_{uuid.uuid4().hex[:10]}"
+
+    # Cek konflik pintasan aktif dengan makro lain
+    if req.is_enabled:
+        dup = conn.execute(
+            """
+            SELECT label FROM user_macros
+            WHERE LOWER(shortcut) = LOWER(?) AND is_enabled = 1 AND macro_id != ?;
+            """,
+            (req.shortcut, mid),
+        ).fetchone()
+        if dup is not None:
+            raise HTTPException(
+                status_code=409,
+                detail=f"Pintasan '{req.shortcut}' sudah digunakan oleh makro '{dup['label']}'.",
+            )
+
+    existing = conn.execute("SELECT * FROM user_macros WHERE macro_id = ?;", (mid,)).fetchone()
+    with write_transaction(conn):
+        if existing is not None:
+            conn.execute(
+                """
+                UPDATE user_macros
+                SET label = ?, shortcut = ?, command_text = ?, is_enabled = ?, updated_at = ?
+                WHERE macro_id = ?;
+                """,
+                (
+                    req.label,
+                    req.shortcut,
+                    req.command_text,
+                    1 if req.is_enabled else 0,
+                    now,
+                    mid,
+                ),
+            )
+        else:
+            conn.execute(
+                """
+                INSERT INTO user_macros
+                    (macro_id, action_key, label, shortcut, category, command_text, is_enabled, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?);
+                """,
+                (
+                    mid,
+                    req.action_key or "custom_command",
+                    req.label,
+                    req.shortcut,
+                    req.category,
+                    req.command_text,
+                    1 if req.is_enabled else 0,
+                    now,
+                ),
+            )
+
+    saved = conn.execute("SELECT * FROM user_macros WHERE macro_id = ?;", (mid,)).fetchone()
+    assert saved is not None
+    return _row_to_macro(saved)
+
+
+@router.delete("/api/macros/{macro_id}")
+async def delete_custom_macro(
+    macro_id: str,
+    conn: sqlite3.Connection = Depends(get_db),
+) -> dict[str, Any]:
+    """Hapus makro kustom (makro sistem bawaan dilindungi; cukup dinonaktifkan)."""
+    row = conn.execute("SELECT * FROM user_macros WHERE macro_id = ?;", (macro_id,)).fetchone()
+    if row is None:
+        raise HTTPException(status_code=404, detail=f"Makro '{macro_id}' tidak ditemukan.")
+    if row["category"] == "system":
+        raise HTTPException(status_code=409, detail="Makro sistem bawaan tidak dapat dihapus; nonaktifkan saja.")
+
+    with write_transaction(conn):
+        conn.execute("DELETE FROM user_macros WHERE macro_id = ?;", (macro_id,))
+    return {"deleted": True, "macro_id": macro_id}
+
+
+@router.post("/api/macros/reset", response_model=list[MacroDTO])
+async def reset_macros(conn: sqlite3.Connection = Depends(get_db)) -> list[MacroDTO]:
+    """Kembalikan seluruh makro sistem ke pintasan bawaan."""
+    now = datetime.now(timezone.utc).isoformat(timespec="seconds")
+    with write_transaction(conn):
+        conn.execute("DELETE FROM user_macros WHERE category = 'system';")
+        for mid, akey, lbl, sc in DEFAULT_SYSTEM_MACROS:
+            conn.execute(
+                """
+                INSERT INTO user_macros
+                    (macro_id, action_key, label, shortcut, category, command_text, is_enabled, updated_at)
+                VALUES (?, ?, ?, ?, 'system', '', 1, ?);
+                """,
+                (mid, akey, lbl, sc, now),
+            )
+    return await list_macros(conn)

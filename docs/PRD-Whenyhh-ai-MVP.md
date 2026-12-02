@@ -118,7 +118,7 @@ Whenyhh.ai menyelesaikan masalah ini secara arsitektural dengan memindahkan selu
 - **Priority:** P0 (Critical)
 
 #### 4. Antarmuka Cockpit 3-Pane, 3 Skenario Bawaan, FAQ, T&C, dan Ekspor Lokal
-- **What:** Antarmuka web responsif bergaya *developer cockpit* 3-panel (terinspirasi jalur *swimlane* cabang Git client seperti GitKraken) yang menyatukan daftar cabang & jangkar (kiri), kanvas Git-DAG + arena narasi (tengah), serta inspektor relasi asimetris *bezier*, status karakter, dan telemetri (kanan). Mencakup 3 skenario *seed* siap pakai (Mahasiswa/Anti-Scam, Kebijakan Parkir Kampus, Misteri Pelabuhan 1928), halaman `/faq`, modal persetujuan aktif T&C Indonesia (UU PDP, SE Menkominfo 9/2023, rujukan Healing119.id & IASC OJK), serta ekspor lokal JSON dan Markdown.
+- **What:** Antarmuka web responsif bergaya *developer cockpit* 4-zona **Hybrid Discord (Chat Utama, Scenario Rail, Member List) + GitKraken (Swimlane Multi-Lane Branching & Cytoscape DAG)** yang menyatukan daftar cabang & jangkar (kiri), kanvas Git-DAG + arena narasi (tengah), serta inspektor relasi asimetris *bezier*, status karakter, dan telemetri (kanan). Mencakup 3 skenario *seed* siap pakai (Mahasiswa/Anti-Scam, Kebijakan Parkir Kampus, Misteri Pelabuhan 1928), halaman `/faq`, modal persetujuan aktif T&C Indonesia (UU PDP, SE Menkominfo 9/2023, rujukan Healing119.id & IASC OJK), serta ekspor lokal JSON dan Markdown.
 - **User Story:** As a pengguna dari tiga segmen berbeda, I want to langsung mencoba skenario relevan, memahami batasan etika AI, dan mengekspor hasil cabang skenario saya so that saya mendapatkan manfaat nyata sekaligus aman secara etika dan privasi.
 - **Success Criteria:**
   - [ ] Pada kunjungan pertama, modal T&C memblokir input simulasi sampai pengguna mencentang kotak persetujuan aktif dan mengklik tombol setuju.
@@ -129,12 +129,12 @@ Whenyhh.ai menyelesaikan masalah ini secara arsitektural dengan memindahkan selu
 
 ### Nice to Have (If Time Allows)
 - **Komparator Side-by-Side Cabang (`/diff` modal):** Tabel perbandingan berdampingan antara dua simpul/cabang yang menyoroti selisih skor relasi dan *Jangkar Kausal* yang berbeda.
-- **Editor Skenario Kustom Sederhana:** Formulir ringkas di UI untuk membuat skenario baru (premis + 2-3 aktor *Core*) selain 3 skenario bawaan.
+- **Editor Skenario Kustom & Folderisasi Percakapan (Dipromosikan ke MVP):** Wizard 5-Tab `+ Percakapan Baru` dengan 3 tingkat pengguna (Awam/Power/Developer), Panduan Awam, folderisasi tab (`conversation_folders`), serta layar Launcher rata kiri terisolasi (`data-view="launcher"` vs `data-view="workspace"`).
 - **Impor JSON Skenario:** Memuat kembali berkas ekspor JSON hasil unduhan ke sesi baru.
 
 ## Out of Scope (Not in MVP)
 - **Login, Akun Multi-User, dan Cloud Hosting:** Ditunda ke v2; MVP dirancang 100% lokal (`127.0.0.1:8000`) agar menjaga privasi data, menekan biaya ke Rp0, dan menghindari beban autentikasi yang tidak diminta rubrik.
-- **Merge Dua Cabang Kompleks dan Resolusi Konflik Otomatis:** Ditunda ke v2; percabangan MVP berfokus pada *commit*, *checkout*, *fork*, dan perbandingan cabang tanpa algoritma *three-way merge* naratif.
+- **Three-Way Merge Naratif Otomatis Berbasis LLM:** Ditunda ke v2; di MVP (Phase 2.5) sudah tersedia **State & Anchor Branch Merge deterministik** (`prefer_source`, `prefer_target`, `combine_anchors_only`) beserta **Memory Editor** 2-tahap (Dry-Run Impact Preview -> Confirm) dan penghapusan cabang daun berproteksi anti-orphan.
 - **Audio/TTS, Speech-to-Text, dan Generator Gambar Karakter:** Ditunda ke v2 agar tidak menghabiskan kuota VRAM 8GB yang diprioritaskan untuk LLM dan rekaman OBS.
 - **Perintah Git Lanjutan (`rebase`, `bisect`, `cherry-pick`, `stash`):** Ditunda ke v2 agar basis kode tetap ringkas, stabil, dan dipahami penuh oleh seluruh anggota tim DDP1.
 - **Sistem Pembayaran dan Langganan:** Not applicable untuk proyek akademik *open-source* lisensi MIT.
@@ -326,7 +326,7 @@ The MVP is ready to launch when:
   ],
   "notInMvp": [
     "Login, akun multi-user, dan cloud hosting",
-    "Merge dua cabang kompleks beserta resolusi konflik otomatis",
+    "Three-way merge naratif otomatis berbasis LLM (state/anchor merge deterministik sudah tersedia di MVP)",
     "Audio/TTS, Speech-to-Text, dan generator gambar karakter",
     "Perintah Git lanjutan (rebase, bisect, cherry-pick, stash)",
     "Sistem pembayaran dan langganan"

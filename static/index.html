@@ -3,225 +3,1523 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Whenyhh.ai — Workbench Skenario Bercabang</title>
-  <meta name="description" content="Visualisasi skenario bercabang dengan Git-DAG, simulasi What-If, dan roleplay interaktif berbasis LLM lokal." />
-
-  <!-- Fonts (offline-safe: sistem fallback) -->
-  <link rel="preconnect" href="https://fonts.googleapis.com" crossorigin />
-  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" />
-
-  <!-- CSS -->
-  <link rel="stylesheet" href="/static/css/app.css" />
-
-  <!-- Vendor JS (offline) -->
-  <script src="/static/vendor/lucide.min.js"></script>
-  <script src="/static/vendor/dompurify.min.js"></script>
-  <script src="/static/vendor/marked.min.js"></script>
-  <script src="/static/vendor/dagre.min.js"></script>
-  <script src="/static/vendor/cytoscape.min.js"></script>
-  <script src="/static/vendor/cytoscape-dagre.min.js"></script>
-  <script src="/static/vendor/plotly.min.js"></script>
+  <title>Whenyhh.ai | Meja Kerja Skenario Bercabang</title>
+  <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
+  <link rel="stylesheet" href="/css/app.css?v=20261202e" />
 </head>
 <body>
-
-<!-- ══════════════════════════════════════════════════════════
-     T&C Modal Gate — wajib disetujui sebelum aplikasi berjalan
-════════════════════════════════════════════════════════════ -->
-<div id="tnc-modal" class="modal-backdrop hidden">
-  <div class="modal-box" style="max-width:580px;">
-    <p class="modal-title">Syarat &amp; Ketentuan Penggunaan Whenyhh.ai</p>
-    <div class="tnc-content">
-      <h3>1. Perlindungan Data Pribadi (UU PDP No. 27/2022)</h3>
-      <p>Aplikasi ini berjalan sepenuhnya di perangkat lokal Anda. Tidak ada data skenario, narasi, atau identitas pengguna yang dikirim ke server eksternal tanpa izin Anda. Jika Anda mengaktifkan penyedia cloud (Groq, OpenRouter, atau lainnya), konten aksi dan narasi akan dikirim ke penyedia tersebut sesuai kebijakan privasi masing-masing.</p>
-
-      <h3>2. Kunci API (SE Menkominfo No. 9/2023)</h3>
-      <p>Kunci API yang Anda masukkan hanya disimpan di <code>sessionStorage</code> peramban dan hilang otomatis saat tab ditutup. Kunci tidak pernah disimpan di basis data, log server, atau dikirim ke pihak lain selain penyedia LLM yang Anda pilih.</p>
-
-      <h3>3. Konten Simulasi &amp; Disclaimer</h3>
-      <ul>
-        <li>Konten yang dihasilkan LLM bersifat fiksi dan tidak mencerminkan pandangan tim pengembang.</li>
-        <li>Jika simulasi menyinggung topik kesehatan jiwa, hubungi <strong>Hotline Healing119.id</strong> (119 ext. 8) atau konselor terdekat.</li>
-        <li>Untuk verifikasi rekening terduga penipuan, gunakan <strong>CekRekening.id</strong> (cekrekening.id) atau laporkan ke IASC OJK (ojk.go.id/id/kanal/iknb/laporan-dan-statistik/asuransi/Pages/IASC.aspx).</li>
-      </ul>
-
-      <h3>4. Batasan Penggunaan</h3>
-      <p>Aplikasi ini ditujukan untuk keperluan edukasi, penelitian, dan kreasi konten fiksi. Dilarang menggunakannya untuk membuat konten yang melanggar hukum, menyebarkan disinformasi, atau merugikan pihak lain.</p>
-
-      <p style="margin-top:14px; color: var(--text-muted); font-size:11px;">
-        Proyek Kelompok DDP1 Fasilkom UI &mdash; Deadline 10 Desember 2026
-      </p>
-    </div>
-    <button id="tnc-accept-btn" class="btn-primary" style="width:100%;">
-      Saya Setuju dan Lanjutkan
-    </button>
-  </div>
-</div>
-
-<!-- ══════════════════════════════════════════════════════════
-     Fork Modal
-════════════════════════════════════════════════════════════ -->
-<div id="fork-modal" class="modal-backdrop hidden">
-  <div class="modal-box">
-    <p class="modal-title">Buat Cabang Baru</p>
-    <p id="fork-node-label" class="text-secondary text-sm mb-3">Dari simpul yang dipilih</p>
-    <label class="form-label" for="fork-branch-name">Nama Cabang</label>
-    <input id="fork-branch-name" class="form-input" type="text" placeholder="cabang-baru" />
-    <div style="display:flex; gap:8px; justify-content:flex-end; margin-top:4px;">
-      <button id="fork-cancel-btn" class="btn-ghost">Batal</button>
-      <button id="fork-confirm-btn" class="btn-primary">Buat Cabang</button>
-    </div>
-  </div>
-</div>
-
-<!-- ══════════════════════════════════════════════════════════
-     LLM Config Modal
-════════════════════════════════════════════════════════════ -->
-<div id="llm-config-modal" class="modal-backdrop hidden">
-  <div class="modal-box">
-    <p class="modal-title">Konfigurasi Provider LLM</p>
-
-    <label class="form-label" for="llm-provider-select">Provider</label>
-    <select id="llm-provider-select" class="form-select">
-      <option value="mock">Mock (offline, untuk demo)</option>
-      <option value="ollama">Ollama Lokal (127.0.0.1:11434)</option>
-      <option value="lmstudio">LM Studio Lokal (127.0.0.1:1234)</option>
-      <option value="groq">Groq Cloud (memerlukan kunci API)</option>
-      <option value="openrouter">OpenRouter :free (memerlukan kunci API)</option>
-      <option value="byom">BYOM / Custom (tentukan URL sendiri)</option>
-    </select>
-
-    <label class="form-label" for="llm-base-url-input">Base URL (opsional)</label>
-    <input id="llm-base-url-input" class="form-input" type="text"
-           placeholder="https://api.groq.com/openai/v1" />
-
-    <label class="form-label" for="llm-model-input">Nama Model</label>
-    <input id="llm-model-input" class="form-input" type="text"
-           placeholder="qwen2.5:7b / llama-3.1-8b-instant / dll." />
-
-    <label class="form-label" for="llm-api-key-input">Kunci API</label>
-    <input id="llm-api-key-input" class="form-input" type="password"
-           autocomplete="off" placeholder="Masukkan kunci API (opsional untuk lokal)" />
-    <p id="llm-api-key-hint" class="form-hint">Provider lokal tidak memerlukan kunci API.</p>
-
-    <div style="display:flex; gap:8px; align-items:center; margin-bottom:12px;">
-      <button id="llm-test-btn" class="btn-ghost" style="font-size:12px;">Uji Koneksi</button>
-      <span id="llm-test-status" class="text-muted" style="font-size:12px;"></span>
-    </div>
-
-    <div style="display:flex; gap:8px; justify-content:flex-end;">
-      <button id="llm-config-cancel-btn" class="btn-ghost">Batal</button>
-      <button id="llm-config-save-btn" class="btn-primary">Simpan</button>
-    </div>
-  </div>
-</div>
-
-<!-- ══════════════════════════════════════════════════════════
-     Aplikasi Utama — Cockpit 3-Pane
-════════════════════════════════════════════════════════════ -->
-<div class="cockpit-layout">
-
-  <!-- Top Bar -->
-  <header class="topbar">
-    <span class="topbar-logo">whenyhh.ai</span>
-    <span class="topbar-title" id="scenario-title">Pilih skenario</span>
-
-    <button id="export-json-btn" class="icon-btn" title="Ekspor JSON">
-      <i data-lucide="download" style="width:14px;height:14px;"></i>
-      JSON
-    </button>
-    <button id="export-md-btn" class="icon-btn" title="Ekspor Markdown">
-      <i data-lucide="file-text" style="width:14px;height:14px;"></i>
-      MD
-    </button>
-    <button id="llm-config-btn" class="icon-btn" title="Konfigurasi LLM">
-      <i data-lucide="settings" style="width:14px;height:14px;"></i>
-      LLM
-    </button>
-  </header>
-
-  <!-- Sidebar Skenario -->
-  <aside class="sidebar">
-    <span class="sidebar-section-label">Skenario</span>
-    <ul id="scenario-list">
-      <li class="text-muted text-sm px-2 py-1">Memuat...</li>
-    </ul>
-
-    <hr class="divider" style="margin:4px 12px;" />
-
-    <span class="sidebar-section-label">Cabang</span>
-    <div id="branch-list" style="padding:4px 12px 10px; display:flex; flex-wrap:wrap;"></div>
-  </aside>
-
-  <!-- DAG Pane -->
-  <main class="dag-pane">
-    <div class="dag-toolbar">
-      <span class="text-muted" style="font-size:11px; font-family: var(--font-mono);">
-        Git-DAG
-      </span>
-      <span style="flex:1;"></span>
-      <span class="text-muted" style="font-size:11px;">Klik kanan simpul untuk fork</span>
-    </div>
-    <div id="dag-container"></div>
-  </main>
-
-  <!-- Detail Pane -->
-  <aside class="detail-pane">
-    <!-- Fallback badge -->
-    <div id="fallback-badge" class="hidden" style="margin:10px 14px 0;">
-      <i data-lucide="alert-triangle" style="width:12px;height:12px;"></i>
-      Model fallback aktif
-    </div>
-
-    <!-- Narasi & pilihan -->
-    <div class="detail-scroll">
-      <div id="narrative-text" class="text-secondary" style="font-size:13px;">
-        Pilih simpul di DAG untuk melihat narasi dan pilihan aksi.
+  <div class="drawer-backdrop" id="drawerBackdrop"></div>
+  <div class="cockpit-shell" id="cockpitShell" data-view="launcher" data-rail-mode="expanded">
+    <!-- 1. Far-Left Stretchable Library Rail (Discord Folders + Spotify/Gemini Stretchable Panel) -->
+    <nav class="scenario-rail" id="scenarioRail" aria-label="Daftar Percakapan dan Folder">
+      <div class="rail-header">
+        <button type="button" class="rail-brand" id="railBrandHome" title="Beranda Whenyhh.ai">W</button>
+        <span class="rail-brand-label rail-expanded-only">Whenyhh.ai</span>
+        <button type="button" class="mini-icon-btn rail-stretch-toggle" id="btnToggleRailStretch" title="Rentangkan atau lipat panel kiri (Ctrl+B)" aria-label="Rentangkan atau lipat panel kiri" data-icon="panel-left"></button>
       </div>
-      <hr class="divider" />
-      <div id="choices-container"></div>
-    </div>
 
-    <!-- Input aksi -->
-    <div class="detail-actions">
-      <textarea id="action-input" placeholder="Ketik aksi Anda, atau pilih dari opsi di atas..."></textarea>
-      <div style="display:flex; gap:8px;">
-        <button id="action-submit-btn" class="btn-primary" style="flex:1;">
-          Jalankan aksi
+      <div class="rail-nav-group">
+        <button type="button" class="rail-nav-btn is-active" id="railBtnHome" title="Beranda dan Mulai Skenario Baru" aria-label="Beranda">
+          <span class="rail-nav-icon" data-icon="home" data-size="16"></span>
+          <span class="rail-nav-label rail-expanded-only">Beranda</span>
         </button>
-        <button id="fork-btn" class="btn-ghost" title="Fork dari simpul ini">
-          <i data-lucide="git-branch" style="width:14px;height:14px;"></i>
+        <button type="button" class="rail-nav-btn" id="railBtnMacros" title="Kustomisasi Makro &amp; Pintasan Keyboard (Ctrl+Shift+K)" aria-label="Kustomisasi Makro">
+          <span class="rail-nav-icon" data-icon="keyboard" data-size="16"></span>
+          <span class="rail-nav-label rail-expanded-only">Makro &amp; Pintasan</span>
         </button>
       </div>
+
+      <div class="rail-action-bar rail-expanded-only">
+        <button type="button" class="btn btn-primary rail-new-conv-btn" id="btnSidebarNewConv">
+          <span data-icon="plus" data-size="14"></span>
+          <span>Percakapan Baru</span>
+        </button>
+        <button type="button" class="btn btn-secondary rail-new-folder-btn" id="btnNewFolder" title="Buat Folder Baru (Ctrl+Shift+F)" aria-label="Buat Folder Baru">
+          <span data-icon="folder-plus" data-size="14"></span>
+        </button>
+      </div>
+
+      <div class="rail-divider"></div>
+
+      <!-- Mode Ringkas (Compact Discord Icons saat rail ditarik sempit) -->
+      <div class="rail-list rail-compact-only" id="scenarioRailList"></div>
+      <button type="button" class="rail-add-btn rail-compact-only" id="railBtnNewConv" title="Tambah Percakapan Baru" aria-label="Tambah Percakapan Baru" data-icon="plus"></button>
+
+      <!-- Mode Rentang (Expanded Spotify/Gemini Folder & Percakapan Tree) -->
+      <div class="rail-library-scroll rail-expanded-only">
+        <div class="nav-section-head">
+          <span>Percakapan &amp; Folder</span>
+          <span class="mono" style="font-size:10px; color:var(--text-muted);" id="railConvCount">0</span>
+        </div>
+        <div class="folder-tree" id="folderConvTree"></div>
+      </div>
+
+      <div class="rail-bottom">
+        <button type="button" class="rail-icon-btn" id="railBtnGuide" title="Panduan Singkat Pengguna Awam" aria-label="Panduan Singkat">
+          <span data-icon="book-open" data-size="16"></span>
+          <span class="rail-bottom-label rail-expanded-only">Panduan</span>
+        </button>
+        <button type="button" class="rail-icon-btn" id="railBtnModel" title="Pengaturan Model AI (Ollama / LM Studio / GGUF / BYOM)" aria-label="Pengaturan Model AI">
+          <span data-icon="settings" data-size="16"></span>
+          <span class="rail-bottom-label rail-expanded-only">Model AI</span>
+        </button>
+        <button type="button" class="rail-icon-btn" id="railBtnFaq" title="FAQ dan Panduan Etika 3 Segmen" aria-label="FAQ dan Etika">
+          <span data-icon="help-circle" data-size="16"></span>
+          <span class="rail-bottom-label rail-expanded-only">FAQ</span>
+        </button>
+        <button type="button" class="rail-icon-btn" id="railBtnTc" title="Ketentuan Penggunaan (T&amp;C)" aria-label="Ketentuan Penggunaan">
+          <span data-icon="shield" data-size="16"></span>
+          <span class="rail-bottom-label rail-expanded-only">Ketentuan</span>
+        </button>
+      </div>
+
+      <!-- Drag Handle untuk Stretch Panel Kiri (gaya Spotify / Gemini) -->
+      <div class="pane-resizer" id="railResizer" role="separator" aria-orientation="vertical" aria-label="Tarik untuk mengubah lebar panel percakapan dan folder" title="Tarik untuk melebarkan atau menyempitkan panel (klik ganda untuk reset)"></div>
+    </nav>
+
+    <!-- 2. Middle-Left Context Sidebar (Fokus Eksklusif: Cabang Lokal, Jangkar Kausal, & Batas Waktu) -->
+    <aside class="left-sidebar" id="leftSidebar" aria-label="Navigasi Cabang Lokal dan Jangkar Kausal">
+      <div class="sidebar-header">
+        <div class="sidebar-title" id="sidebarScenarioTitle">Whenyhh.ai</div>
+        <div style="display:inline-flex; align-items:center; gap:4px; flex-shrink:0;">
+          <span class="segment-tag" id="sidebarSegmentTag">BERANDA</span>
+          <button type="button" class="mini-icon-btn" id="btnActiveScenarioMenu" title="Opsi percakapan aktif (Clone, Rename, Config, Hapus)" aria-label="Opsi percakapan aktif" data-icon="more-horizontal"></button>
+          <button type="button" class="mini-icon-btn is-danger" id="btnDeleteScenario" title="Hapus percakapan kustom ini" aria-label="Hapus percakapan" style="display:none;" data-icon="trash"></button>
+        </div>
+      </div>
+
+      <div class="sidebar-scroll">
+        <!-- Hanya tampil pada data-view="workspace" -->
+        <div class="sidebar-active-sections" id="sidebarActiveSections">
+          <section>
+            <div class="nav-section-head">
+              <span>Cabang Lokal</span>
+              <button type="button" class="nav-section-action" id="btnQuickFork">
+                <span data-icon="plus" data-size="13"></span>
+                <span>Fork</span>
+              </button>
+            </div>
+            <div class="branch-list" id="branchList"></div>
+          </section>
+
+          <section>
+            <div class="nav-section-head">
+              <span>Jangkar Kausal (<span class="mono" id="anchorCountBadge">0</span>)</span>
+              <button type="button" class="nav-section-action" id="btnAddAnchor">
+                <span data-icon="plus" data-size="13"></span>
+                <span>Tambah</span>
+              </button>
+            </div>
+            <div class="anchor-list" id="anchorList"></div>
+          </section>
+
+          <section>
+            <div class="nav-section-head">
+              <span>Batas Waktu</span>
+            </div>
+            <div class="clock-list" id="clockList"></div>
+          </section>
+        </div>
+      </div>
+
+      <!-- Bottom Model Status Bar -->
+      <div class="model-dock">
+        <span class="status-dot" id="modelStatusDot" title="Status koneksi model AI"></span>
+        <div class="model-dock-info">
+          <div class="model-dock-name" id="modelDockName">Simulasi Lokal</div>
+          <div class="model-dock-sub" id="modelDockSub">whenyhh-mock-v1</div>
+        </div>
+        <button type="button" class="mini-icon-btn" id="btnOpenModelDock" title="Ubah Model / BYOM" aria-label="Ubah Model" data-icon="settings"></button>
+      </div>
+
+      <!-- Drag Handle untuk Stretch Panel Cabang & Jangkar -->
+      <div class="pane-resizer" id="sidebarResizer" role="separator" aria-orientation="vertical" aria-label="Tarik untuk mengubah lebar panel cabang dan jangkar" title="Tarik untuk mengubah lebar panel cabang (klik ganda untuk reset)"></div>
+    </aside>
+
+    <!-- 3. Main Center Area (Launcher Editorial vs Active Workspace 3-Zone Topbar) -->
+    <main class="center-workspace">
+      <!-- Topbar Mode A: Launcher (Aonnoy Editorial Banner) -->
+      <header class="launcher-topbar" id="launcherTopbar">
+        <div class="topbar-left">
+          <button type="button" class="btn btn-secondary mobile-only" id="btnLauncherLeftDrawer" aria-label="Buka panel percakapan" data-icon="menu"></button>
+          <span class="launcher-brand-title mono aonnoy-wordmark"><span class="wm-com">/*w*/</span>henyhh</span>
+          <span class="launcher-brand-sub mono">// meja kerja skenario lokal</span>
+        </div>
+        <div class="topbar-right">
+          <button type="button" class="btn btn-ghost aonnoy-nav-link" id="btnLauncherGuide">
+            <span class="hide-xs">Panduan</span>
+          </button>
+          <button type="button" class="btn btn-ghost aonnoy-nav-link" id="btnLauncherMacros">
+            <span class="hide-xs">Makro</span>
+          </button>
+          <button type="button" class="btn btn-ghost aonnoy-nav-link" id="btnLauncherFaq">
+            <span class="hide-xs">FAQ</span>
+          </button>
+          <button type="button" class="btn btn-secondary aonnoy-pill-outline" id="btnLauncherTokenCfg" title="Atur Plafon Token, Threshold Peringatan, dan Profil VRAM PC">
+            <span data-icon="sliders" data-size="13"></span>
+            <span id="launcherTokenBtnLabel">Token: 2.200 (85%)</span>
+          </button>
+          <button type="button" class="btn aonnoy-cta-outline" id="btnLauncherModel">
+            <span id="launcherModelBtnLabel">Atur Model</span>
+          </button>
+          <button type="button" class="theme-mode-switch" id="btnThemeToggleLauncher" aria-label="Ganti tema gelap atau terang" aria-pressed="false" title="Beralih tema gelap/terang">
+            <span class="theme-thumb"></span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Topbar Mode B: Workspace (3 Zona Ketat Anti-Overlap) -->
+      <header class="workspace-topbar" id="workspaceTopbar">
+        <!-- Zona Kiri: Judul Skenario (truncate) + 1 Pill Ringkas branch@node -->
+        <div class="topbar-left">
+          <button type="button" class="btn btn-secondary mobile-only" id="btnToggleLeftDrawer" aria-label="Buka panel cabang" data-icon="menu"></button>
+          <span class="workspace-title-truncate" id="workspaceScenarioTitle">Memuat skenario...</span>
+          <span class="branch-node-pill mono" id="activeBranchNodePill" title="Cabang dan simpul aktif">
+            <span id="activeBranchTitle">main</span><span>@</span><span id="activeHeadPill">S00</span>
+          </span>
+        </div>
+
+        <!-- Zona Tengah: Segmented Control 3 Tombol Ringkas (whitespace-nowrap) -->
+        <div class="topbar-center">
+          <div class="view-switcher" role="tablist" aria-label="Mode Tampilan Utama">
+            <button type="button" class="view-tab" data-view-mode="chat" role="tab">
+              <span data-icon="message-square" data-size="13"></span>
+              <span>Chat</span>
+            </button>
+            <button type="button" class="view-tab is-active" data-view-mode="split" role="tab">
+              <span data-icon="columns" data-size="13"></span>
+              <span>Split</span>
+            </button>
+            <button type="button" class="view-tab" data-view-mode="graph" role="tab">
+              <span data-icon="git-branch" data-size="13"></span>
+              <span>Graf</span>
+            </button>
+          </div>
+        </div>
+
+        <!-- Zona Kanan: Progressive Disclosure + Dropdown Aksi + Toggle Inspektor -->
+        <div class="topbar-right">
+          <button type="button" class="session-pill-btn power-only-pill" id="btnSessionConfig" title="Ubah Mode, Tingkat Pengguna, dan Lapisan Sim">prosa | sim 5</button>
+          <button type="button" class="session-pill-btn is-verbose-on power-only-pill" id="btnVerboseToggle" title="Aktifkan/matikan log verbose real-time">verbose: ON</button>
+
+          <div class="actions-dropdown-wrap" id="workspaceActionsWrap">
+            <button type="button" class="btn btn-secondary" id="btnWorkspaceActions" aria-haspopup="menu" aria-expanded="false">
+              <span>Aksi</span>
+              <span data-icon="chevron-down" data-size="13"></span>
+            </button>
+            <div class="actions-dropdown-menu" id="workspaceActionsMenu" role="menu">
+              <button type="button" class="actions-menu-item" id="btnTopMerge" role="menuitem">
+                <span data-icon="git-merge" data-size="14"></span>
+                <span>Merge Cabang</span>
+              </button>
+              <button type="button" class="actions-menu-item" id="btnTopEditMem" role="menuitem">
+                <span data-icon="edit" data-size="14"></span>
+                <span>Edit Memori</span>
+              </button>
+              <button type="button" class="actions-menu-item" id="btnMenuSessionCfg" role="menuitem">
+                <span data-icon="sliders" data-size="14"></span>
+                <span>Pengaturan Sesi &amp; Mode</span>
+              </button>
+              <button type="button" class="actions-menu-item" id="btnMenuTokenCfg" role="menuitem">
+                <span data-icon="activity" data-size="14"></span>
+                <span>Batas Token &amp; Threshold</span>
+              </button>
+              <button type="button" class="actions-menu-item" id="btnMenuVerbose" role="menuitem">
+                <span data-icon="activity" data-size="14"></span>
+                <span id="menuVerboseLabel">Log Verbose: Aktif</span>
+              </button>
+              <button type="button" class="actions-menu-item" id="btnMenuMacros" role="menuitem">
+                <span data-icon="keyboard" data-size="14"></span>
+                <span>Kustomisasi Makro</span>
+              </button>
+              <div class="actions-menu-divider"></div>
+              <button type="button" class="actions-menu-item" id="btnExportMd" role="menuitem">
+                <span data-icon="download" data-size="14"></span>
+                <span>Ekspor Markdown (.md)</span>
+              </button>
+              <button type="button" class="actions-menu-item" id="btnExportJson" role="menuitem">
+                <span data-icon="download" data-size="14"></span>
+                <span>Ekspor JSON (.json)</span>
+              </button>
+            </div>
+          </div>
+
+          <button type="button" class="theme-mode-switch" id="btnThemeToggleWorkspace" aria-label="Ganti tema gelap atau terang" aria-pressed="false" title="Beralih tema gelap/terang">
+            <span class="theme-thumb"></span>
+          </button>
+          <button type="button" class="btn btn-ghost desktop-only" id="btnToggleInspectorDesktop" title="Lipat atau buka panel Inspektor kanan" aria-label="Toggle Panel Inspektor" data-icon="panel-right"></button>
+          <button type="button" class="btn btn-secondary mobile-only" id="btnToggleRightDrawer" aria-label="Buka inspektor" data-icon="users"></button>
+        </div>
+      </header>
+
+
+      <!-- Topbar Mode C: Halaman Kustomisasi Makro -->
+      <header class="macros-topbar" id="macrosTopbar">
+        <div class="topbar-left">
+          <button type="button" class="btn btn-secondary mobile-only" id="btnMacrosLeftDrawer" aria-label="Buka panel percakapan" data-icon="menu"></button>
+          <span class="launcher-brand-title">Kustomisasi Makro &amp; Pintasan</span>
+          <span class="launcher-brand-sub">Tersimpan permanen di SQLite lokal</span>
+        </div>
+        <div class="topbar-right">
+          <button type="button" class="btn btn-secondary" id="btnMacrosReset">
+            <span data-icon="refresh" data-size="14"></span>
+            <span>Reset Bawaan</span>
+          </button>
+          <button type="button" class="btn btn-primary" id="btnMacrosBack">
+            <span>Kembali</span>
+          </button>
+        </div>
+      </header>
+
+      <!-- Mode A Canvas: Aonnoy Sengupta Editorial Dark Launcher -->
+      <section class="home-view" id="homeView" aria-label="Mulai Skenario Baru">
+        <div class="home-container aonnoy-wrap">
+          <!-- 1. Hero Split (Left Light-300 + Medium-Italic-500 Type | Right Interactive Binary Dither Canvas) -->
+          <div class="aonnoy-hero-split">
+            <div class="aonnoy-hero-left">
+              <div class="aonnoy-loc-bar mono">
+                <span class="loc-dot"></span>
+                <span class="loc-place">berjalan lokal 127.0.0.1</span>
+                <span class="loc-clock" id="heroLocalClock">00:00:00 GMT+7</span>
+              </div>
+              <h1 class="home-greeting-title" id="homeGreetingTitle">
+                Satu mesin lokal <i>untuk skenario bercabang.</i>
+              </h1>
+              <p class="home-greeting-sub" id="homeGreetingSub">
+                Simulasikan dilema kebijakan, latihan keputusan, dan cerita interaktif berbasis Git-DAG. Memori karakter, relasi searah, dan jangkar kausal terjaga di SQLite tanpa meluap.
+              </p>
+              <div class="aonnoy-hero-ctas">
+                <a href="#homeQuickInput" class="btn aonnoy-pill-primary" id="btnHeroFocusComposer">Mulai skenario baru</a>
+                <a href="#homeSeedList" class="btn aonnoy-pill-ghost">Jelajahi 3 studi kasus</a>
+              </div>
+              <div class="aonnoy-avail">
+                <span class="sonar-dot" aria-hidden="true"></span>
+                <div class="avail-copy">
+                  <div class="avail-k mono">// status mesin</div>
+                  <div class="avail-v">Siap 100% offline dengan SQLite WAL + Git-DAG</div>
+                </div>
+              </div>
+            </div>
+
+            <figure class="aonnoy-hero-right">
+              <div class="aonnoy-canvas-box">
+                <canvas id="heroDitherCanvas" aria-label="Visualisasi interaktif simpul Git-DAG biner"></canvas>
+              </div>
+              <figcaption class="aonnoy-figcap mono" id="heroFigCaption">// fig. a  mesin git-dag lokal (tarik untuk memutar)</figcaption>
+            </figure>
+          </div>
+
+          <!-- 2. Terminal Quick-Start Composer ($ start-scenario) -->
+          <div class="aonnoy-terminal-section">
+            <div class="home-composer-card aonnoy-term-card">
+              <div class="aonnoy-term-head">
+                <h2 class="aonnoy-term-title">Giliran Anda. <i>Dunia apa yang ingin dibangun?</i></h2>
+                <div class="aonnoy-term-cmd mono">
+                  <span class="term-prompt">$</span>
+                  <span>start-scenario</span>
+                  <span class="term-blink" aria-hidden="true"></span>
+                </div>
+              </div>
+
+              <textarea
+                id="homeQuickInput"
+                class="home-composer-input aonnoy-term-input"
+                rows="3"
+                placeholder="Tulis premis, konflik, atau draf cerita Anda di sini (misal: Negosiasi kontrak kerja ketat dengan HRD, atau investigasi naskah hilang di kereta malam)..."
+                aria-label="Premis atau draf cerita baru"
+              ></textarea>
+
+              <div class="home-composer-bar aonnoy-term-bar">
+                <div class="home-composer-selectors">
+                  <select id="homeQuickSegment" class="home-mini-select mono" aria-label="Kategori skenario">
+                    <option value="">kategori: otomatis</option>
+                    <option value="umum">kategori: umum</option>
+                    <option value="kebijakan">kategori: kebijakan</option>
+                    <option value="kreator">kategori: kreator</option>
+                  </select>
+                  <select id="homeQuickMode" class="home-mini-select mono" aria-label="Gaya main">
+                    <option value="prose">mode: prosa</option>
+                    <option value="rp">mode: peran (rp)</option>
+                    <option value="persona">mode: persona (1-on-1)</option>
+                    <option value="tutor">mode: tutor sokratik</option>
+                  </select>
+                  <select id="homeQuickFolder" class="home-mini-select mono" aria-label="Folder tujuan">
+                    <option value="">folder: tanpa folder</option>
+                  </select>
+                </div>
+                <div class="home-composer-actions">
+                  <button type="button" class="btn aonnoy-pill-ghost" id="btnHomeOpenWizard" title="Buka editor lengkap karakter, relasi, jangkar, dan aturan dunia">
+                    <span data-icon="sliders" data-size="13"></span>
+                    <span>Advanced</span>
+                  </button>
+                  <button type="button" class="btn aonnoy-pill-primary" id="btnHomeQuickStart">
+                    <span>Buat Draf Worldbuilding</span>
+                    <span data-icon="arrow-right" data-size="14"></span>
+                  </button>
+                </div>
+              </div>
+              <div class="inline-error" id="homeQuickError" role="alert"></div>
+            </div>
+
+            <!-- Pratinjau & Gerbang Persetujuan Draf Worldbuilding (Wajib disetujui sebelum masuk simulasi) -->
+            <div class="draft-review-card" id="homeDraftPreviewCard" style="display:none;" aria-live="polite"></div>
+
+            <!-- Pemantik Cepat Inline -->
+            <div class="launcher-quick-chips" id="homeStartersGrid"></div>
+          </div>
+
+          <!-- 3. 1px-Hairline Capabilities Bar + Blueprint Seed Cards (Aonnoy #services Grid) -->
+          <div class="launcher-seeds-section">
+            <div class="aonnoy-section-head">
+              <div>
+                <div class="aonnoy-kicker mono">// skenario siap pakai</div>
+                <h2 class="aonnoy-h2">Tiga dunia awal. <i>Cabang tanpa batas.</i></h2>
+              </div>
+              <div class="aonnoy-kicker mono">// satu berkas per skenario</div>
+            </div>
+
+            <div class="aonnoy-ways-bar">
+              <div class="ways-cell">
+                <div class="ways-title">Git-DAG Imutabel</div>
+                <div class="ways-sub mono">fork &amp; checkout aman</div>
+              </div>
+              <div class="ways-cell">
+                <div class="ways-title">Konteks O(1)</div>
+                <div class="ways-sub mono">plafon &lt;= 2.200 tok / bebas lokal</div>
+              </div>
+              <div class="ways-cell">
+                <div class="ways-title">Relasi Asimetris</div>
+                <div class="ways-sub mono">kepercayaan &amp; tensi A -&gt; B</div>
+              </div>
+              <div class="ways-cell">
+                <div class="ways-title">Privasi Lokal</div>
+                <div class="ways-sub mono">0 kunci API di SQLite</div>
+              </div>
+            </div>
+
+            <div class="aonnoy-blueprint-grid" id="homeSeedList"></div>
+          </div>
+        </div>
+      </section>
+
+
+      <!-- Mode C Canvas: Halaman Kustomisasi Makro & Pintasan Keyboard -->
+      <section class="macros-view" id="macrosView" aria-label="Halaman Kustomisasi Makro dan Pintasan Keyboard">
+        <div class="macros-container">
+          <div class="home-hero">
+            <h1 class="home-greeting-title">Kustomisasi Makro &amp; Pintasan</h1>
+            <p class="home-greeting-sub">Atur ulang pintasan navigasi atau buat makro teks cepat untuk alur kerja simulasi Anda. Klik Rekam Tombol lalu tekan kombinasi tombol baru.</p>
+          </div>
+
+          <div class="risk-banner is-info" id="macroBrowserNote">
+            Catatan peramban: Pintasan seperti <code>Alt+T</code> dan <code>Ctrl+Shift+B</code> langsung berjalan di semua peramban. Kombinasi yang dipesan peramban (misal <code>Ctrl+T</code> atau <code>Ctrl+W</code>) dapat tetap direkam di sini dan berjalan penuh bila aplikasi dibuka dalam mode jendela aplikasi (PWA/App).
+          </div>
+
+          <div class="macros-section">
+            <div class="home-section-head">
+              <span class="home-section-title">Pintasan Sistem &amp; Navigasi</span>
+            </div>
+            <div class="macros-table" id="systemMacrosList"></div>
+          </div>
+
+          <div class="macros-section">
+            <div class="home-section-head">
+              <span class="home-section-title">Makro Perintah &amp; Teks Cepat Kustom</span>
+            </div>
+            <div class="macro-builder-card">
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label class="field-label" for="customMacroLabel">Nama Makro Kustom</label>
+                  <input id="customMacroLabel" class="field-input" type="text" placeholder="Contoh: Minta Bukti Tertulis atau Fork Cepat" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="customMacroShortcut">Pintasan Tombol</label>
+                  <div style="display:flex; gap:6px;">
+                    <input id="customMacroShortcut" class="field-input mono" type="text" placeholder="Contoh: Alt+1 atau Ctrl+Shift+Q" />
+                    <button type="button" class="btn btn-secondary" id="btnRecordCustomMacro">Rekam</button>
+                  </div>
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="customMacroCmd">Aksi / Perintah yang Dijalankan (teks aksi chat atau perintah /fork, /sim, /mode)</label>
+                <input id="customMacroCmd" class="field-input" type="text" placeholder="Contoh: Minta dokumen resmi tertulis sebelum menyetujui keputusan ini." />
+              </div>
+              <div style="display:flex; align-items:center; justify-content:space-between; gap:8px;">
+                <div class="inline-error" id="customMacroError" role="alert" style="margin:0;"></div>
+                <button type="button" class="btn btn-primary" id="btnSaveCustomMacro">
+                  <span data-icon="plus" data-size="14"></span>
+                  <span>Tambah Makro Kustom</span>
+                </button>
+              </div>
+            </div>
+            <div class="macros-table" id="customMacrosList"></div>
+          </div>
+        </div>
+      </section>
+
+      <div class="workspace-body mode-split" id="workspaceBody">
+        <!-- GitKraken Branching Section -->
+        <section class="dag-panel" aria-label="Graf Percabangan Git-DAG">
+          <div class="dag-toolbar">
+            <div class="dag-toolbar-left">
+              <span class="mono" style="font-size:11px; color:var(--text-secondary);" id="dagSummaryMeta">0 simpul, 0 cabang</span>
+            </div>
+            <div class="dag-toolbar-right">
+              <button type="button" class="dag-submode-btn is-active" data-dag-submode="swimlane">Swimlane (GitKraken)</button>
+              <button type="button" class="dag-submode-btn" data-dag-submode="cytoscape">Kanvas Cytoscape</button>
+            </div>
+          </div>
+          <div class="dag-viewport" id="dagViewport"></div>
+        </section>
+
+        <!-- Discord Main Chat Arena -->
+        <section class="chat-panel" aria-label="Arena Chat Simulasi">
+          <div class="chat-feed" id="chatFeed"></div>
+
+          <div class="composer-wrap">
+            <div class="choices-strip" id="choicesStrip"></div>
+            <div class="cmd-helper-popover" id="cmdHelperPopover" style="display:none;"></div>
+            <div class="composer-box">
+              <button type="button" class="mini-icon-btn" id="btnComposerAnchor" title="Tambah Jangkar Kausal di simpul aktif" aria-label="Tambah Jangkar Kausal" data-icon="plus"></button>
+              <button type="button" class="gk-action-pill mono" id="btnComposerCmdHelp" title="Daftar perintah / dan saluran sistem OOC {teks}">/ &amp; {OOC}</button>
+              <textarea
+                id="actionInput"
+                class="composer-input"
+                rows="1"
+                placeholder="Ketik aksi cerita, perintah /status /snext /pov-3 /sim 8, atau {tanya sistem OOC}..."
+                aria-label="Input aksi simulasi"
+              ></textarea>
+              <button type="button" class="btn btn-primary" id="btnSendTurn">
+                <span data-icon="send" data-size="14"></span>
+                <span>Kirim Aksi</span>
+              </button>
+            </div>
+            <div class="inline-error" id="composerError" role="alert"></div>
+            <div class="composer-footer">
+              <span id="composerHint">Enter kirim | Perintah: /status, /branch, /snext, /fnext, /pov-3, /sim 1-10, /epilog | OOC: {pertanyaan sistem}</span>
+              <button type="button" class="mono token-badge-btn" id="composerTokenBadge" title="Klik untuk mengatur batas token &amp; threshold peringatan">Plafon O(1): 2.200 tok</button>
+            </div>
+          </div>
+        </section>
+      </div>
+    </main>
+
+    <!-- 4. Right Contextual Inspector (Discord Member List + Asymmetric Relations + Telemetry + Memory Hub) -->
+    <aside class="right-inspector" id="rightInspector" aria-label="Inspektor Aktor, Relasi, Token, dan Memori">
+      <div class="inspector-tabs" role="tablist">
+        <button type="button" class="insp-tab is-active" data-insp-tab="actors" role="tab">Aktor</button>
+        <button type="button" class="insp-tab" data-insp-tab="relations" role="tab">Relasi</button>
+        <button type="button" class="insp-tab" data-insp-tab="telemetry" role="tab">Token</button>
+        <button type="button" class="insp-tab" data-insp-tab="memory" role="tab">Memori</button>
+      </div>
+
+      <div class="inspector-body">
+        <!-- Tab 1: Actors (Discord Member List Style + Core/State Edit) -->
+        <div class="insp-pane is-active" id="inspPane-actors">
+          <div id="actorListContainer"></div>
+        </div>
+
+        <!-- Tab 2: Asymmetric Directed Relations -->
+        <div class="insp-pane" id="inspPane-relations">
+          <div class="relation-canvas-box" id="relationCanvas"></div>
+          <div class="nav-section-head" style="padding:4px 0 0;">
+            <span>Matriks Searah (A ke B)</span>
+            <button type="button" class="nav-section-action" id="btnEditRelationsQuick">Sunting</button>
+          </div>
+          <div class="edge-list" id="relationEdgeList"></div>
+        </div>
+
+        <!-- Tab 3: Token O(1) Telemetry -->
+        <div class="insp-pane" id="inspPane-telemetry">
+          <div class="kpi-grid">
+            <div class="kpi-cell">
+              <div class="kpi-label">Input Terakhir</div>
+              <div class="kpi-value" id="kpiLastInput">0 tok</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Plafon O(1)</div>
+              <div class="kpi-value" id="kpiCeiling">2.200 tok</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Hemat Kumulatif</div>
+              <div class="kpi-value" id="kpiSavings">0%</div>
+            </div>
+            <div class="kpi-cell">
+              <div class="kpi-label">Latensi Terakhir</div>
+              <div class="kpi-value" id="kpiLatency">0 ms</div>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" id="btnTelemetryTokenCfg" style="flex:1;">
+              <span data-icon="sliders" data-size="13"></span>
+              <span>Atur Batas &amp; Threshold Token</span>
+            </button>
+            <button type="button" class="btn btn-ghost" id="btnQuickToggleThreshold" title="Nyalakan / matikan threshold peringatan token">Toggle Threshold</button>
+          </div>
+          <div class="telemetry-chart-box" id="telemetryChart"></div>
+        </div>
+
+        <!-- Tab 4: Memory & Git Operations Hub -->
+        <div class="insp-pane" id="inspPane-memory">
+          <div class="memory-box">
+            <div class="memory-box-title">Premis Awal S00 (Terkunci di Static Prefix)</div>
+            <div style="font-size:12px; color:var(--text-primary); line-height:1.5;" id="memPremiseBox"></div>
+          </div>
+          <div class="memory-box">
+            <div class="memory-box-title">Ringkasan Arc Terkini</div>
+            <div style="font-size:12px; color:var(--text-secondary); line-height:1.5;" id="memArcSummaryBox"></div>
+          </div>
+          <div class="memory-box">
+            <div class="memory-box-title">Kontrol Memori dan Cabang (Dengan Peringatan Dampak)</div>
+            <div class="memory-actions-stack">
+              <button type="button" class="btn btn-secondary" id="btnHubEditState">Sunting Status, Relasi, dan Batas Waktu (Komit Baru)</button>
+              <button type="button" class="btn btn-secondary" id="btnHubAddAnchor">Tambah Jangkar Kausal (Fakta Tetap)</button>
+              <button type="button" class="btn btn-secondary" id="btnHubMergeBranch">Merge Cabang ke Cabang Lain</button>
+              <button type="button" class="btn btn-danger" id="btnHubDeleteBranch">Hapus Cabang Aktif</button>
+            </div>
+          </div>
+        </div>
+      </div>
+    </aside>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 1: FIRST-VISIT TERMS & CONDITIONS GATE (AFFIRMATIVE ASSENT)     -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="modalTc" role="dialog" aria-modal="true" aria-labelledby="modalTcTitle">
+    <div class="modal-dialog is-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modalTcTitle">
+          <span data-icon="shield" data-size="18"></span>
+          <span>Ketentuan Penggunaan dan Batasan Etika Whenyhh.ai</span>
+        </h2>
+        <button type="button" class="mini-icon-btn" id="btnCloseTc" aria-label="Tutup" data-icon="x"></button>
+      </div>
+      <div class="modal-body">
+        <div class="risk-banner is-info">
+          <strong>Pemberitahuan Karya Fiksi:</strong> Ini adalah karya fiksi dan simulasi eksploratif. Semua tempat, organisasi, dan karakter di dalam skenario, termasuk yang terinspirasi dari dunia nyata, bersifat fiksional. Tidak ada kejadian, ucapan, atau tindakan karakter mana pun yang merupakan pernyataan fakta, prediksi, atau dukungan. Aplikasi berjalan lokal pada 127.0.0.1 (Lisensi MIT, DDP1 Fasilkom UI 2026).
+        </div>
+        <div class="memory-box" id="tcConfigGateBox">
+          <div class="memory-box-title">1. Pilih Tingkat Pengalaman Anda (dapat diubah kapan saja)</div>
+          <div class="level-cards-grid" id="tcLevelCards" role="radiogroup" aria-label="Tingkat Pengguna">
+            <button type="button" class="level-card is-selected" data-tc-level="casual">
+              <div class="level-card-title"><span>Pengguna Awam</span><span class="level-card-tag">CASUAL</span></div>
+              <div class="level-card-desc">Bahasa santai, panduan langkah singkat, prasetel mudah tanpa istilah teknis.</div>
+            </button>
+            <button type="button" class="level-card" data-tc-level="power">
+              <div class="level-card-title"><span>Power User</span><span class="level-card-tag">POWER</span></div>
+              <div class="level-card-desc">Kontrol lengkap mode, effort, tempo, POV, karakter, relasi, dan perintah cepat.</div>
+            </button>
+            <button type="button" class="level-card" data-tc-level="developer">
+              <div class="level-card-title"><span>Developer</span><span class="level-card-tag">DEV</span></div>
+              <div class="level-card-desc">Semua fitur Power + Verbose real-time, RNG seed, dan ekspor/impor config JSON.</div>
+            </button>
+          </div>
+
+          <div id="tcCasualGuideBox" class="guide-steps-grid" style="margin-top:4px;">
+            <div class="guide-step-card">
+              <div class="guide-step-num">Langkah 1</div>
+              <div class="guide-step-title">Pilih atau Buat Percakapan</div>
+              <div class="guide-step-text">Gunakan 3 skenario siap pakai di sisi paling kiri, atau klik tombol + untuk membuat percakapan baru sesuai ide Anda.</div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">Langkah 2</div>
+              <div class="guide-step-title">Kirim Aksi atau Pilih Opsi</div>
+              <div class="guide-step-text">Ketik keputusan Anda di kolom bawah, atau cukup klik salah satu dari 3 saran aksi cepat.</div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">Langkah 3</div>
+              <div class="guide-step-title">Pantau Karakter dan Relasi</div>
+              <div class="guide-step-text">Panel kanan memperlihatkan suasana hati aktor, kepercayaan dua arah, dan catatan fakta penting agar AI tidak lupa.</div>
+            </div>
+            <div class="guide-step-card">
+              <div class="guide-step-num">Langkah 4</div>
+              <div class="guide-step-title">Coba "Bagaimana Jika" (Fork)</div>
+              <div class="guide-step-text">Klik tombol Fork pada giliran lama mana pun untuk membuat cabang alternatif tanpa menghapus alur cerita utama.</div>
+            </div>
+          </div>
+
+          <div class="memory-box-title" style="margin-top:4px;">2. Pengaturan Awal Percakapan</div>
+          <div class="field-row-3">
+            <div class="field-group">
+              <label class="field-label" for="tcModeSel">Gaya Main (Mode)</label>
+              <select id="tcModeSel" class="field-select">
+                <option value="prose" selected>Prose (Narasi Novel)</option>
+                <option value="rp">RP (Peran Sendiri)</option>
+                <option value="tutor">Tutor (Sokratik)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="tcSimToggle">Lapisan Sim</label>
+              <select id="tcSimToggle" class="field-select">
+                <option value="on" selected>Aktif (Dunia Otonom)</option>
+                <option value="off">Mati (Reaktif Saja)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="tcSimIntensity">Intensitas Sim (1-10)</label>
+              <input id="tcSimIntensity" class="field-input mono" type="number" min="1" max="10" value="5" />
+            </div>
+          </div>
+          <div class="field-row-3" id="tcAdvancedRow" style="display:none;">
+            <div class="field-group">
+              <label class="field-label" for="tcEffortSel">Effort (Detail)</label>
+              <select id="tcEffortSel" class="field-select">
+                <option value="low">Low (Ringkas)</option>
+                <option value="medium" selected>Medium (Seimbang)</option>
+                <option value="high">High (Penuh)</option>
+                <option value="xhigh">XHigh (Mendalam)</option>
+                <option value="max">Max (Maksimal)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="tcPovSel">Sudut Pandang (POV)</label>
+              <select id="tcPovSel" class="field-select">
+                <option value="second" selected>Orang Kedua (Anda)</option>
+                <option value="third">Orang Ketiga</option>
+                <option value="first">Orang Pertama (Aku)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="tcVerboseSel">Log Verbose Lokal</label>
+              <select id="tcVerboseSel" class="field-select">
+                <option value="on" selected>Aktif (ON)</option>
+                <option value="off">Mati (OFF)</option>
+              </select>
+            </div>
+          </div>
+        </div>
+        <ol class="tc-list">
+          <li><strong>Status "AS IS" (Lisensi MIT):</strong> Perangkat lunak disediakan sebagaimana adanya tanpa jaminan akurasi atau kesesuaian untuk tujuan tertentu.</li>
+          <li><strong>Sifat Probabilistik AI:</strong> Narasi dan perubahan skor relasi dihasilkan oleh model bahasa yang dapat mengandung halusinasi atau bias. Aplikasi ini bukan pengganti psikolog, dokter, konsultan hukum, maupun penasihat keuangan.</li>
+          <li><strong>Rujukan Resmi Indonesia (Mahasiswa dan Umum):</strong> Untuk krisis kesehatan jiwa hubungi layanan resmi gratis 24 jam Kemenkes RI <strong>Healing119.id</strong> (telepon 119 ekstensi 8). Untuk dugaan penipuan rekening atau transaksi daring periksa <strong>CekRekening.id</strong>, laporkan ke <strong>IASC OJK</strong> (iasc.ojk.go.id), atau hubungi Kontak OJK 157.</li>
+          <li><strong>Pemangku Kebijakan dan Peneliti:</strong> Mengacu pada SE Menkominfo No. 9 Tahun 2023, aplikasi ini dilarang digunakan sebagai penentu kebijakan otomatis. Seluruh simulasi bersifat eksploratif dengan kendali penuh manusia (human-in-the-loop). Sesuai UU PDP No. 27 Tahun 2022, dilarang mengunggah data pribadi warga ke layanan BYOM cloud tanpa dasar hukum yang sah.</li>
+          <li><strong>Kreator Digital dan Novelis:</strong> Pengguna bertanggung jawab atas hak kekayaan intelektual atas teks input orisinalnya. Gunakan mode LLM lokal (Ollama / LM Studio / GGUF) untuk privasi penuh.</li>
+          <li><strong>Keamanan Kunci API BYOM:</strong> Kunci API hanya disimpan sementara di sessionStorage peramban, dikirim via header X-LLM-API-Key, dan tidak pernah disimpan di basis data SQLite.</li>
+          <li><strong>Larangan Penyalahgunaan:</strong> Dilarang digunakan untuk konten ilegal, penipuan siber, disinformasi, atau ujaran kebencian.</li>
+        </ol>
+        <label class="checkbox-row" id="tcConsentRow">
+          <input type="checkbox" id="tcCheckbox" />
+          <span>Saya telah membaca, memahami, dan menyetujui seluruh ketentuan penggunaan serta batasan etika di atas.</span>
+        </label>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" id="btnAcceptTcAndNew" disabled>Setujui dan Buat Percakapan Baru</button>
+        <button type="button" class="btn btn-primary" id="btnAcceptTc" disabled>Setujui dan Mulai Workbench</button>
+      </div>
     </div>
-  </aside>
+  </div>
 
-  <!-- Bottom: Tabs Relasi + Telemetri -->
-  <section class="bottom-pane">
-    <div class="tab-bar">
-      <button class="tab-btn tab-active" data-tab="relation">
-        <i data-lucide="users" style="width:12px;height:12px; vertical-align:-1px;"></i>
-        Relasi Aktor
-      </button>
-      <button class="tab-btn" data-tab="telemetry">
-        <i data-lucide="bar-chart-2" style="width:12px;height:12px; vertical-align:-1px;"></i>
-        Token Budget
-      </button>
+  <!-- ===================================================================== -->
+  <!-- MODAL 2: GIT & MEMORY IMPACT WARNING GATE (DRY-RUN -> CONFIRM)        -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="modalImpact" role="dialog" aria-modal="true" aria-labelledby="modalImpactTitle">
+    <div class="modal-dialog is-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modalImpactTitle">
+          <span data-icon="alert-triangle" data-size="18"></span>
+          <span>Pratinjau Dampak Perubahan Memori / Cabang</span>
+        </h2>
+        <button type="button" class="mini-icon-btn" data-close-modal="modalImpact" aria-label="Tutup" data-icon="x"></button>
+      </div>
+      <div class="modal-body" id="impactModalBody"></div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" data-close-modal="modalImpact">Batal</button>
+        <button type="button" class="btn btn-danger" id="btnConfirmImpact">Konfirmasi dan Terapkan</button>
+      </div>
     </div>
-    <div data-pane="relation">
-      <div id="relation-container"></div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 3: MODEL & BYOM SETTINGS (OLLAMA / LM STUDIO / GGUF / CLOUD)    -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="modalModel" role="dialog" aria-modal="true" aria-labelledby="modalModelTitle">
+    <div class="modal-dialog is-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modalModelTitle">
+          <span data-icon="settings" data-size="18"></span>
+          <span>Pengaturan Model AI, Batas Token, dan Spesifikasi PC</span>
+        </h2>
+        <button type="button" class="mini-icon-btn" data-close-modal="modalModel" aria-label="Tutup" data-icon="x"></button>
+      </div>
+      <div class="modal-body">
+        <div class="field-group">
+          <label class="field-label" for="cfgProvider">Preset Penyedia Model</label>
+          <select id="cfgProvider" class="field-select"></select>
+        </div>
+        <div class="risk-banner is-info" id="cfgPrivacyBanner"></div>
+        <div class="field-group">
+          <label class="field-label" for="cfgBaseUrl">Endpoint Base URL (OpenAI-Compatible)</label>
+          <input id="cfgBaseUrl" class="field-input mono" type="text" />
+        </div>
+        <div class="field-group">
+          <label class="field-label" for="cfgModel">Nama Model (pilih dari hasil pindai atau ketik manual)</label>
+          <div style="display:flex; gap:6px;">
+            <input id="cfgModel" class="field-input mono" type="text" list="scannedModelsList" />
+            <datalist id="scannedModelsList"></datalist>
+            <button type="button" class="btn btn-secondary" id="btnScanModels">Pindai Model</button>
+          </div>
+          <div style="font-size:11px; color:var(--text-muted);" id="scanModelsStatus"></div>
+        </div>
+        <div class="field-group" id="cfgApiKeyGroup">
+          <label class="field-label" for="cfgApiKey">API Key BYOM (Ephemeral: hanya di sessionStorage, 0 baris di SQLite)</label>
+          <input id="cfgApiKey" class="field-input mono" type="password" placeholder="Kosongkan untuk Ollama / LM Studio / Mock lokal" autocomplete="off" />
+        </div>
+
+        <!-- Manajer Layanan Ollama & Model GGUF Lokal Terintegrasi -->
+        <div class="memory-box" id="ollamaManagerSection">
+          <div style="display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap;">
+            <div class="memory-box-title" style="margin:0;">Manajer Ollama &amp; GGUF Lokal (Start, Load/Unload, Impor, Modifikasi)</div>
+            <div style="display:inline-flex; align-items:center; gap:6px;">
+              <span class="ollama-state-pill is-off" id="ollamaSrvStateBadge">Memeriksa...</span>
+              <button type="button" class="gk-action-pill" id="btnOllamaRefresh">Segarkan</button>
+            </div>
+          </div>
+
+          <div class="mono ollama-gpu-bar" id="ollamaGpuReadout">Memeriksa status GPU VRAM...</div>
+
+          <!-- Kontrol Layanan Ollama (menggantikan start_ollama_8gb.bat) -->
+          <div class="field-row-3">
+            <div class="field-group">
+              <label class="field-label" for="ollamaSrvCtx">Konteks Layanan Ollama</label>
+              <select id="ollamaSrvCtx" class="field-select mono">
+                <option value="4096" selected>4096 (Aman 8GB VRAM)</option>
+                <option value="8192">8192 (12GB+ VRAM)</option>
+                <option value="16384">16384 (16GB+ VRAM)</option>
+                <option value="32768">32768 (24GB+ VRAM)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ollamaSrvKv">KV Cache Quantization</label>
+              <select id="ollamaSrvKv" class="field-select mono">
+                <option value="q8_0" selected>q8_0 (Hemat 50% VRAM)</option>
+                <option value="q4_0">q4_0 (Ultra Hemat VRAM)</option>
+                <option value="f16">f16 (Presisi Penuh)</option>
+              </select>
+            </div>
+            <div class="field-group" style="justify-content:flex-end;">
+              <label class="checkbox-row" style="padding:6px 8px; margin:0;">
+                <input type="checkbox" id="ollamaSrvFlashAttn" checked />
+                <span style="font-size:11px;">Flash Attention</span>
+              </label>
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-secondary" id="btnOllamaRestart">Nyalakan / Restart Ollama (Hemat VRAM)</button>
+            <button type="button" class="btn btn-ghost" id="btnOllamaStop">Hentikan Ollama</button>
+          </div>
+
+          <!-- Status Model Aktif di VRAM/RAM (ollama ps) & Opsi Load -->
+          <div class="ollama-subblock">
+            <div class="ollama-subhead">
+              <span>Model Aktif di VRAM / RAM (ollama ps)</span>
+            </div>
+            <div class="ollama-list" id="ollamaRunningList"></div>
+          </div>
+
+          <!-- Daftar Model Terpasang (ollama list) + Opsi Load Cepat -->
+          <div class="ollama-subblock">
+            <div class="ollama-subhead" style="flex-wrap:wrap; gap:6px;">
+              <span>Model Terpasang di Ollama (Pakai / Load / Modifikasi / Hapus)</span>
+              <div style="display:inline-flex; align-items:center; gap:6px;">
+                <label class="mono" style="font-size:10px; color:var(--text-muted);">ctx:</label>
+                <input id="ollamaLoadCtx" class="field-input mono" type="number" min="2048" max="131072" step="1024" value="4096" style="width:74px; padding:2px 6px; font-size:11px;" title="Context length saat klik Load" />
+                <label class="mono" style="font-size:10px; color:var(--text-muted);">gpu:</label>
+                <input id="ollamaLoadNumGpu" class="field-input mono" type="number" min="-1" max="999" step="1" value="-1" style="width:54px; padding:2px 6px; font-size:11px;" title="num_gpu (-1 = otomatis, 0 = CPU saja, atau jumlah layer)" />
+                <select id="ollamaLoadKeepAlive" class="field-select mono" style="width:78px; padding:2px 4px; font-size:11px;" title="Durasi model bertahan di VRAM">
+                  <option value="10m">10m</option>
+                  <option value="15m" selected>15m</option>
+                  <option value="30m">30m</option>
+                  <option value="-1">Tetap</option>
+                </select>
+              </div>
+            </div>
+            <div class="ollama-list" id="ollamaInstalledList"></div>
+          </div>
+
+          <!-- Impor File .gguf Lokal (menggantikan import_gguf_ollama.bat) -->
+          <details class="ollama-details" id="ollamaImportDetails">
+            <summary class="ollama-details-summary">Impor File .gguf Lokal ke Ollama (dari drive D: / disk lokal)</summary>
+            <div class="ollama-details-body">
+              <div class="field-group">
+                <label class="field-label" for="ollamaImportPath">Path File .gguf Lokal</label>
+                <div style="display:flex; gap:6px;">
+                  <input id="ollamaImportPath" class="field-input mono" type="text" placeholder="Contoh: D:\AI models\models\...\model.gguf" />
+                  <button type="button" class="btn btn-secondary" id="btnOllamaPickGguf">Pilih File .gguf...</button>
+                </div>
+              </div>
+              <div class="field-row-3">
+                <div class="field-group">
+                  <label class="field-label" for="ollamaImportName">Nama Alias di Ollama</label>
+                  <input id="ollamaImportName" class="field-input mono" type="text" placeholder="otomatis dari nama file" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="ollamaImportCtx">Konteks Bawaan</label>
+                  <input id="ollamaImportCtx" class="field-input mono" type="number" min="2048" max="131072" step="1024" value="4096" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="ollamaImportNumGpu">Layer GPU (-1 = Auto)</label>
+                  <input id="ollamaImportNumGpu" class="field-input mono" type="number" min="-1" max="999" step="1" value="-1" />
+                </div>
+              </div>
+              <div style="display:flex; justify-content:flex-end;">
+                <button type="button" class="btn btn-primary" id="btnOllamaImportGguf">Impor GGUF ke Ollama</button>
+              </div>
+            </div>
+          </details>
+
+          <!-- Modifikasi Parameter Model Ollama -->
+          <details class="ollama-details" id="ollamaModifyDetails">
+            <summary class="ollama-details-summary">Modifikasi Parameter Model Ollama (num_ctx, num_gpu, temperature, system)</summary>
+            <div class="ollama-details-body">
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label class="field-label" for="ollamaModBaseModel">Model Dasar</label>
+                  <select id="ollamaModBaseModel" class="field-select mono"></select>
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="ollamaModTargetName">Nama Model Baru / Timpa</label>
+                  <input id="ollamaModTargetName" class="field-input mono" type="text" placeholder="misal: qwen35-9b-fast" />
+                </div>
+              </div>
+              <div class="field-row-3">
+                <div class="field-group">
+                  <label class="field-label" for="ollamaModCtx">num_ctx</label>
+                  <input id="ollamaModCtx" class="field-input mono" type="number" min="2048" max="131072" step="1024" value="4096" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="ollamaModNumGpu">num_gpu (-1 = Auto)</label>
+                  <input id="ollamaModNumGpu" class="field-input mono" type="number" min="-1" max="999" step="1" value="-1" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="ollamaModTemp">Temperature</label>
+                  <input id="ollamaModTemp" class="field-input mono" type="number" min="0" max="1.5" step="0.1" value="0.7" />
+                </div>
+              </div>
+              <div class="field-row-2">
+                <div class="field-group">
+                  <label class="field-label" for="ollamaModTopP">top_p</label>
+                  <input id="ollamaModTopP" class="field-input mono" type="number" min="0.1" max="1.0" step="0.05" value="0.9" />
+                </div>
+                <div class="field-group">
+                  <label class="field-label" for="ollamaModRepeatPenalty">repeat_penalty</label>
+                  <input id="ollamaModRepeatPenalty" class="field-input mono" type="number" min="0.8" max="2.0" step="0.05" value="1.1" />
+                </div>
+              </div>
+              <div class="field-group">
+                <label class="field-label" for="ollamaModSystem">System Prompt Tambahan (Opsional)</label>
+                <textarea id="ollamaModSystem" class="field-textarea" rows="2" placeholder="Kosongkan jika ingin memakai prompt standar Whenyhh.ai"></textarea>
+              </div>
+              <div style="display:flex; justify-content:flex-end;">
+                <button type="button" class="btn btn-primary" id="btnOllamaModifyModel">Simpan Modifikasi Model</button>
+              </div>
+            </div>
+          </details>
+
+          <div id="ollamaMgrStatusBanner" class="risk-banner is-info" style="display:none;"></div>
+        </div>
+
+        <!-- Profil Spesifikasi PC untuk Local LLM (tidak terbatas 8GB VRAM) -->
+        <div class="memory-box">
+          <div class="memory-box-title">Spesifikasi PC &amp; Profil VRAM (Local LLM)</div>
+          <div class="field-group">
+            <label class="field-label" for="cfgHardwareProfile">Pilih Preset Spesifikasi Perangkat</label>
+            <select id="cfgHardwareProfile" class="field-select"></select>
+          </div>
+          <div class="field-row-3">
+            <div class="field-group">
+              <label class="field-label" for="cfgGpuVram">VRAM GPU (GB, 0 jika CPU saja)</label>
+              <input id="cfgGpuVram" class="field-input mono" type="number" min="0" max="256" step="1" value="8" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgSystemRam">RAM Sistem (GB)</label>
+              <input id="cfgSystemRam" class="field-input mono" type="number" min="4" max="1024" step="4" value="16" />
+            </div>
+            <div class="field-group" style="justify-content:flex-end;">
+              <button type="button" class="btn btn-secondary" id="btnCalcHardwareSpec" style="height:36px;">Hitung Rekomendasi</button>
+            </div>
+          </div>
+          <div style="font-size:11px; color:var(--text-secondary); line-height:1.45;" id="cfgHardwareNote"></div>
+        </div>
+
+        <!-- Kustomisasi Batas Token & Threshold Peringatan -->
+        <div class="memory-box" id="tokenLimitsSection">
+          <div class="memory-box-title">Kustomisasi Batas Token &amp; Threshold Peringatan</div>
+          <div class="field-row-2">
+            <label class="checkbox-row">
+              <input type="checkbox" id="cfgDisableThreshold" />
+              <span>Matikan Threshold Peringatan Token (cocok untuk model lokal).</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="cfgDisableTokenLimits" />
+              <span>Matikan Batas Token Input &amp; Output (Mode Bebas Model Lokal).</span>
+            </label>
+          </div>
+          <div class="field-row-3">
+            <div class="field-group">
+              <label class="field-label" for="cfgNumCtx">Konteks Lokal num_ctx (2K-128K)</label>
+              <input id="cfgNumCtx" class="field-input mono" type="number" min="2048" max="131072" step="1024" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgMaxInputTokens">Batas Token Input (1200-32768)</label>
+              <input id="cfgMaxInputTokens" class="field-input mono" type="number" min="1200" max="32768" step="200" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgMaxOutputTokens">Batas Token Output (256-16384)</label>
+              <input id="cfgMaxOutputTokens" class="field-input mono" type="number" min="256" max="16384" step="256" />
+            </div>
+          </div>
+          <div class="field-row-4">
+            <div class="field-group">
+              <label class="field-label" for="cfgThresholdPct">Threshold Peringatan (%)</label>
+              <input id="cfgThresholdPct" class="field-input mono" type="number" min="0" max="99" step="1" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgReasoningBudget">Batas Reasoning (tok)</label>
+              <input id="cfgReasoningBudget" class="field-input mono" type="number" min="0" max="8192" step="128" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgWindowTurns">Jendela Giliran (1-12)</label>
+              <input id="cfgWindowTurns" class="field-input mono" type="number" min="1" max="12" step="1" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="cfgMaxAnchors">Slot Jangkar (5-40)</label>
+              <input id="cfgMaxAnchors" class="field-input mono" type="number" min="5" max="40" step="1" />
+            </div>
+          </div>
+          <div class="field-row-2">
+            <div class="field-group">
+              <label class="field-label" for="cfgTemp">Temperatur (0.0 sampai 1.5)</label>
+              <input id="cfgTemp" class="field-input mono" type="number" min="0" max="1.5" step="0.1" />
+            </div>
+            <div class="field-group" style="justify-content:flex-end;">
+              <div class="mono" style="font-size:11px; color:var(--accent-text); padding:8px 10px; background:var(--bg-panel); border-radius:4px;" id="cfgThresholdPreview">Threshold peringatan: 1.870 / 2.200 tok (85%)</div>
+            </div>
+          </div>
+        </div>
+
+        <label class="checkbox-row">
+          <input type="checkbox" id="cfgDisableThinking" checked />
+          <span>Nonaktifkan atau batasi mode thinking otomatis untuk keluarga Qwen3 / Qwen3.5 (lebih cepat dan hemat token).</span>
+        </label>
+        <label class="checkbox-row" id="cfgCloudConsentRow" style="display:none; border-color: rgba(225, 29, 72, 0.5);">
+          <input type="checkbox" id="cfgCloudConsentCb" />
+          <span>Saya paham skenario akan dikirim ke penyedia BYOM cloud pihak ketiga ini dan tidak akan memasukkan data pribadi nyata (UU PDP No. 27 Tahun 2022).</span>
+        </label>
+        <div id="llmTestStatus" class="risk-banner is-info" style="display:none;"></div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" id="btnTestLlmConn">Uji Koneksi</button>
+        <button type="button" class="btn btn-primary" id="btnSaveLlmCfg">Simpan Pengaturan</button>
+      </div>
     </div>
-    <div data-pane="telemetry" class="hidden">
-      <div id="telemetry-container"></div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 4: DYNAMIC FORM MODAL (FORK / MERGE / MEMORY / ANCHOR / CORE)   -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="modalForm" role="dialog" aria-modal="true" aria-labelledby="modalFormTitle">
+    <div class="modal-dialog is-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modalFormTitle">Formulir</h2>
+        <button type="button" class="mini-icon-btn" data-close-modal="modalForm" aria-label="Tutup" data-icon="x"></button>
+      </div>
+      <div class="modal-body" id="modalFormBody"></div>
+      <div class="modal-foot" id="modalFormFoot"></div>
     </div>
-  </section>
+  </div>
 
-</div>
+  <!-- ===================================================================== -->
+  <!-- MODAL 5: FAQ & ETIKA 3 SEGMEN                                         -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="modalFaq" role="dialog" aria-modal="true" aria-labelledby="modalFaqTitle">
+    <div class="modal-dialog is-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modalFaqTitle">
+          <span data-icon="help-circle" data-size="18"></span>
+          <span>FAQ dan Panduan Etika Whenyhh.ai</span>
+        </h2>
+        <button type="button" class="mini-icon-btn" data-close-modal="modalFaq" aria-label="Tutup" data-icon="x"></button>
+      </div>
+      <div class="modal-body">
+        <div class="faq-section">
+          <h3>Arsitektur O(1) dan Privasi Data</h3>
+          <div class="faq-item">
+            <strong>Mengapa Whenyhh.ai tidak mudah melupakan premis awal seperti chat AI biasa?</strong>
+            <p>Whenyhh.ai menyimpan seluruh identitas Core, status aktor, relasi asimetris, dan Jangkar Kausal ke SQLite lokal. Pada tiap giliran, Dynamic Context Compiler merakit prompt baru berplafon O(1) maksimal 2.200 token, mengunci Premis S00 di zona statis, melindungi jangkar Pinned Canon (severity 3), dan melakukan recall deterministik ke arsip lama garis keturunan aktif.</p>
+          </div>
+          <div class="faq-item">
+            <strong>Bagaimana cara memakai model GGUF unduhan Hugging Face?</strong>
+            <p>Muat file GGUF melalui LM Studio (http://127.0.0.1:1234/v1), impor ke Ollama via Modelfile, atau jalankan llama-server pada preset Custom (http://127.0.0.1:8080/v1), lalu klik Pindai Model di menu Pengaturan.</p>
+          </div>
+          <div class="faq-item">
+            <strong>Apakah aman mengotak-atik memori dan menghapus atau menggabungkan cabang?</strong>
+            <p>Setiap perubahan memori, hapus cabang, dan merge cabang melewati tahap pratinjau dampak (dry-run) yang menampilkan peringatan risiko serta daftar cabang, simpul, dan selisih skor terdampak sebelum Anda mengonfirmasinya. Cabang utama (main) dan cabang yang masih memiliki turunan dilindungi dari penghapusan.</p>
+          </div>
+        </div>
+        <div class="faq-section">
+          <h3>Segmen 1: Mahasiswa dan Masyarakat Umum</h3>
+          <div class="faq-item">
+            <strong>Apakah simulasi ini menggantikan psikolog atau konsultan keuangan?</strong>
+            <p>Tidak. Untuk krisis kesehatan jiwa hubungi Healing119.id (telepon 119 ekstensi 8, gratis 24 jam Kemenkes RI). Untuk dugaan penipuan rekening atau transaksi daring gunakan CekRekening.id, IASC OJK (iasc.ojk.go.id), atau Kontak OJK 157.</p>
+          </div>
+        </div>
+        <div class="faq-section">
+          <h3>Segmen 2: Pemangku Kebijakan dan Peneliti</h3>
+          <div class="faq-item">
+            <strong>Bagaimana batas kepatuhan UU PDP dan SE Menkominfo No. 9 Tahun 2023?</strong>
+            <p>Gunakan mode 100% lokal (Ollama / LM Studio) untuk naskah kebijakan internal dan jangan memasukkan data pribadi warga ke penyedia BYOM cloud gratis. Keluaran simulasi bersifat eksploratif dan wajib tetap berada di bawah kendali manusia (human-in-the-loop).</p>
+          </div>
+        </div>
+        <div class="faq-section">
+          <h3>Segmen 3: Novelis dan Kreator Digital</h3>
+          <div class="faq-item">
+            <strong>Apakah draf cerita saya aman dan bisa diekspor?</strong>
+            <p>Dalam mode lokal, seluruh teks tetap berada di basis data SQLite komputer Anda. Anda dapat mengekspor cabang aktif ke Markdown bersih atau seluruh pohon Git-DAG ke JSON kapan saja melalui tombol Ekspor di bilah atas.</p>
+          </div>
+        </div>
+        <div class="faq-section">
+          <h3>Cara Kerja Mesin Skenario (Adaptasi v1.5)</h3>
+          <div class="faq-item">
+            <strong>Apa beda mode Prose, RP, dan Tutor?</strong>
+            <p>Mode Prose menampilkan narasi ala novel tempat aksi Anda terjadi lebih dulu lalu dunia bereaksi. Mode RP menjaga kehendak penuh karakter Anda tanpa mengambil alih ucapan atau pikiran Anda. Mode Tutor menjalankan tanya-jawab Sokratik satu pertanyaan per giliran dan otomatis mematikan Lapisan Sim agar evaluasi tetap fokus.</p>
+          </div>
+          <div class="faq-item">
+            <strong>Apa fungsi Lapisan Sim (intensitas 1 sampai 10) dan Piagam Kedaulatan Pengguna?</strong>
+            <p>Saat Lapisan Sim aktif, NPC dan kondisi dunia bergerak dinamis mengikuti tenggat (Batas Waktu), kebutuhan (Needs), dan ketegangan relasi. Namun sesuai Piagam Kedaulatan Pengguna, Sim tidak pernah mengubah identitas Core karakter, tidak pernah menentukan perasaan atau keputusan karakter Anda, dan cerita tidak pernah tamat sendiri tanpa perintah Anda.</p>
+          </div>
+          <div class="faq-item">
+            <strong>Perintah cepat apa saja yang bisa diketik langsung di kolom chat?</strong>
+            <p>Anda dapat mengetik /fork nama-cabang untuk membuat cabang baru, /sim on, /sim off, atau /sim 1-10 untuk mengatur intensitas, /mode prose, /mode rp, atau /mode tutor untuk mengganti gaya main, serta /faq, /terms, dan /status kapan saja.</p>
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-primary" data-close-modal="modalFaq">Tutup</button>
+      </div>
+    </div>
+  </div>
 
-<!-- Notification Banner -->
-<div id="notif-banner" class="notif-banner hidden"></div>
+  <!-- ===================================================================== -->
+  <!-- MODAL 6: NEW CONVERSATION WIZARD (LEVEL, CERITA, PERCAKAPAN, LLM, MISC) -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="modalNewConv" role="dialog" aria-modal="true" aria-labelledby="modalNewConvTitle">
+    <div class="modal-dialog is-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modalNewConvTitle">
+          <span data-icon="plus" data-size="18"></span>
+          <span>Buat Percakapan Baru dan Konfigurasi Awal</span>
+        </h2>
+        <button type="button" class="mini-icon-btn" data-close-modal="modalNewConv" aria-label="Tutup" data-icon="x"></button>
+      </div>
 
-<!-- App Module -->
-<script type="module" src="/static/js/app.js"></script>
+      <div class="wizard-tabs" role="tablist" aria-label="Tab Konfigurasi Percakapan Baru">
+        <button type="button" class="wizard-tab is-active" data-wizard-tab="profile" role="tab">1. Level &amp; Panduan</button>
+        <button type="button" class="wizard-tab" data-wizard-tab="story" role="tab">2. Config Cerita</button>
+        <button type="button" class="wizard-tab" data-wizard-tab="chat" role="tab">3. Config Percakapan</button>
+        <button type="button" class="wizard-tab" data-wizard-tab="llm" role="tab">4. Config LLM</button>
+        <button type="button" class="wizard-tab" data-wizard-tab="misc" role="tab">5. Config Misc</button>
+      </div>
 
+      <div class="modal-body" id="newConvModalBody">
+        <!-- TAB 1: User Level + Short Guide for Casual Users + Quick Templates -->
+        <div class="wizard-pane is-active" id="wizardPane-profile">
+          <div class="field-group">
+            <div class="field-label">Tingkat Pengalaman Pengguna</div>
+            <div class="level-cards-grid" id="ncLevelCards">
+              <button type="button" class="level-card is-selected" data-nc-level="casual">
+                <div class="level-card-title"><span>Pengguna Awam</span><span class="level-card-tag">CASUAL</span></div>
+                <div class="level-card-desc">Cukup isi judul dan premis cerita, pilih prasetel mudah, lalu langsung mulai.</div>
+              </button>
+              <button type="button" class="level-card" data-nc-level="power">
+                <div class="level-card-title"><span>Power User</span><span class="level-card-tag">POWER</span></div>
+                <div class="level-card-desc">Atur penuh aktor, aturan dunia, effort, tempo, POV, jangkar kausal, dan clocks.</div>
+              </button>
+              <button type="button" class="level-card" data-nc-level="developer">
+                <div class="level-card-title"><span>Developer</span><span class="level-card-tag">DEV</span></div>
+                <div class="level-card-desc">Akses semua fitur + RNG seed deterministik, Verbose SSE, dan ekspor/impor JSON.</div>
+              </button>
+            </div>
+          </div>
+
+          <div class="memory-box" id="ncCasualGuideCard">
+            <div class="memory-box-title">Panduan Singkat untuk Pengguna Awam</div>
+            <div class="guide-steps-grid">
+              <div class="guide-step-card">
+                <div class="guide-step-num">1. Premis Terkunci</div>
+                <div class="guide-step-text">Premis awal Anda dikunci permanen di memori (S00) agar model AI tidak lupa meski obrolan panjang.</div>
+              </div>
+              <div class="guide-step-card">
+                <div class="guide-step-num">2. Aktor Otomatis</div>
+                <div class="guide-step-text">Jika Anda belum ingin merancang karakter manual, sistem otomatis menyiapkan 2 aktor awal yang relevan.</div>
+              </div>
+              <div class="guide-step-card">
+                <div class="guide-step-num">3. Percabangan What-If</div>
+                <div class="guide-step-text">Di tengah obrolan, klik Fork pada giliran lama untuk mencoba keputusan lain tanpa merusak cabang utama.</div>
+              </div>
+              <div class="guide-step-card">
+                <div class="guide-step-num">4. Model Lokal / Gratis</div>
+                <div class="guide-step-text">Bisa langsung jalan offline dengan Mock, LM Studio / GGUF lokal, Ollama 8GB VRAM, atau BYOM gratis.</div>
+              </div>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <div class="field-label">Mulai Cepat dari Template (opsional, klik untuk mengisi otomatis Tab Cerita)</div>
+            <div class="template-chips-row" id="ncTemplateChips">
+              <button type="button" class="template-chip is-selected" data-nc-tpl="blank">Kosong (Tulis Sendiri)</button>
+              <button type="button" class="template-chip" data-nc-tpl="interview">Latihan Wawancara &amp; Sidang</button>
+              <button type="button" class="template-chip" data-nc-tpl="policy">Simulasi Kebijakan Publik</button>
+              <button type="button" class="template-chip" data-nc-tpl="mystery">Fiksi Investigasi &amp; Misteri</button>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 2: Config Cerita -->
+        <div class="wizard-pane" id="wizardPane-story">
+          <div class="field-row-2">
+            <div class="field-group">
+              <label class="field-label" for="ncTitle">Judul Percakapan *</label>
+              <input id="ncTitle" class="field-input" type="text" placeholder="Contoh: Negosiasi Magang Startup atau Misteri Perpustakaan" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncSegment">Segmen / Kategori</label>
+              <select id="ncSegment" class="field-select">
+                <option value="umum" selected>Mahasiswa &amp; Masyarakat Umum</option>
+                <option value="kebijakan">Pemangku Kebijakan &amp; Peneliti</option>
+                <option value="kreator">Novelis &amp; Kreator Digital</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ncFolderSel">Masukkan ke Folder Percakapan (opsional)</label>
+            <select id="ncFolderSel" class="field-select">
+              <option value="">Tanpa Folder</option>
+            </select>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ncPremise">Premis Awal S00 (Kanon Permanen Anti-Amnesia) *</label>
+            <textarea id="ncPremise" class="field-textarea" rows="3" placeholder="Jelaskan latar belakang situasi, siapa Anda, dan konflik awal yang sedang terjadi..."></textarea>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ncWorldRules">Aturan Dunia / Gaya Narasi (opsional)</label>
+            <textarea id="ncWorldRules" class="field-textarea" rows="2" placeholder="Contoh: Jaga nada realistis dan objektif; NPC hanya luluh jika diberi bukti konkret."></textarea>
+          </div>
+
+          <div class="field-group" data-level-min="power">
+            <label class="field-label" for="ncOpening">Narasi Pembuka S00 (opsional, otomatis dibuat dari premis jika kosong)</label>
+            <textarea id="ncOpening" class="field-textarea" rows="2" placeholder="Biarkan kosong agar sistem menyusun pembukaan otomatis dari premis dan aktor."></textarea>
+          </div>
+
+          <div class="field-group">
+            <div style="display:flex; align-items:center; justify-content:space-between;">
+              <span class="field-label">Daftar Aktor / Karakter (Core) (opsional, minimal 2 otomatis dibuat jika kosong)</span>
+              <button type="button" class="btn btn-secondary" id="btnNcAddActor">+ Tambah Aktor</button>
+            </div>
+            <div class="actor-editor-list" id="ncActorList"></div>
+          </div>
+
+          <div class="field-row-2" data-level-min="power">
+            <div class="field-group">
+              <label class="field-label" for="ncAnchors">Jangkar Kausal Awal (1 fakta per baris, otomatis Fakta Tetap)</label>
+              <textarea id="ncAnchors" class="field-textarea" rows="2" placeholder="Contoh: Tenggat pengumpulan berkas tinggal 3 hari"></textarea>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncClocks">Batas Waktu (format nama:angka per baris)</label>
+              <textarea id="ncClocks" class="field-textarea mono" rows="2" placeholder="hari_tenggat: 5&#10;sisa_anggaran: 3"></textarea>
+            </div>
+          </div>
+        </div>
+
+        <!-- TAB 3: Config Percakapan -->
+        <div class="wizard-pane" id="wizardPane-chat">
+          <div class="field-row-2">
+            <div class="field-group">
+              <label class="field-label" for="ncPlayMode">Gaya Main (Mode)</label>
+              <select id="ncPlayMode" class="field-select">
+                <option value="prose" selected>Prose (Narasi bergaya novel)</option>
+                <option value="rp">RP (Anda memerankan karakter sendiri)</option>
+                <option value="persona">Persona (Interaksi 1-on-1 mendalam)</option>
+                <option value="tutor">Tutor (Tanya-jawab Sokratik, Sim otomatis OFF)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncSimEnabled">Lapisan Sim (Dunia &amp; NPC Otonom)</label>
+              <select id="ncSimEnabled" class="field-select">
+                <option value="on" selected>Aktif (ON)</option>
+                <option value="off">Mati (OFF, reaktif saja)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ncSimIntensity">Intensitas Sim (1 tenang sampai 10 dinamis/liar)</label>
+            <div class="sim-preset-row">
+              <button type="button" class="template-chip" data-sim-preset="3">Tenang (3)</button>
+              <button type="button" class="template-chip is-selected" data-sim-preset="5">Hidup (5)</button>
+              <button type="button" class="template-chip" data-sim-preset="8">Liar (8)</button>
+              <input id="ncSimIntensity" class="field-input mono" style="width:90px;" type="number" min="1" max="10" value="5" />
+            </div>
+          </div>
+
+          <div class="field-row-3">
+            <div class="field-group">
+              <label class="field-label" for="ncEffort">Effort (Kedalaman)</label>
+              <select id="ncEffort" class="field-select">
+                <option value="low">Low (Cepat &amp; Ringkas)</option>
+                <option value="medium" selected>Medium (Seimbang)</option>
+                <option value="high">High (Detail Penuh)</option>
+                <option value="xhigh">XHigh (Mendalam)</option>
+                <option value="max">Max (Maksimal)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncPov">Sudut Pandang (POV)</label>
+              <select id="ncPov" class="field-select">
+                <option value="second" selected>Orang Kedua (Anda/Kamu)</option>
+                <option value="third">Orang Ketiga (Nama/Dia)</option>
+                <option value="first">Orang Pertama (Aku/Saya)</option>
+                <option value="omni">Narator Serbatahu (Omni)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncLength">Panjang Balasan</label>
+              <select id="ncLength" class="field-select">
+                <option value="short">Singkat (80-130 kata)</option>
+                <option value="medium" selected>Sedang (120-200 kata)</option>
+                <option value="long">Panjang (180-260 kata)</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="field-group" data-level-min="power">
+            <label class="field-label" for="ncPace">Tempo Adegan (1 lambat/mendalam sampai 5 cepat)</label>
+            <input id="ncPace" class="field-input mono" type="number" min="1" max="5" value="3" />
+          </div>
+        </div>
+
+        <!-- TAB 4: Config LLM -->
+        <div class="wizard-pane" id="wizardPane-llm">
+          <div class="field-group">
+            <label class="field-label" for="ncLlmProvider">Preset Penyedia Model AI</label>
+            <select id="ncLlmProvider" class="field-select"></select>
+          </div>
+          <div class="risk-banner is-info" id="ncLlmPrivacyBanner"></div>
+          <div class="field-group">
+            <label class="field-label" for="ncLlmBaseUrl">Endpoint Base URL (OpenAI-Compatible)</label>
+            <input id="ncLlmBaseUrl" class="field-input mono" type="text" />
+          </div>
+          <div class="field-group">
+            <label class="field-label" for="ncLlmModel">Nama Model (GGUF / Ollama / Cloud)</label>
+            <div style="display:flex; gap:6px;">
+              <input id="ncLlmModel" class="field-input mono" type="text" list="ncScannedModelsList" />
+              <datalist id="ncScannedModelsList"></datalist>
+              <button type="button" class="btn btn-secondary" id="btnNcScanModels">Pindai Model</button>
+              <button type="button" class="btn btn-secondary" id="btnNcTestLlm">Uji Koneksi</button>
+            </div>
+            <div style="font-size:11px; color:var(--text-muted);" id="ncLlmScanStatus"></div>
+          </div>
+          <div class="field-group" id="ncLlmApiKeyGroup">
+            <label class="field-label" for="ncLlmApiKey">API Key BYOM (Ephemeral sessionStorage, 0 baris di SQLite)</label>
+            <input id="ncLlmApiKey" class="field-input mono" type="password" placeholder="Kosongkan untuk model lokal atau Mock" autocomplete="off" />
+          </div>
+          <div class="field-row-3">
+            <div class="field-group">
+              <label class="field-label" for="ncHardwareProfile">Profil Spesifikasi PC</label>
+              <select id="ncHardwareProfile" class="field-select"></select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncGpuVram">VRAM GPU (GB)</label>
+              <input id="ncGpuVram" class="field-input mono" type="number" min="0" max="256" step="1" value="8" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncSystemRam">RAM Sistem (GB)</label>
+              <input id="ncSystemRam" class="field-input mono" type="number" min="4" max="1024" step="4" value="16" />
+            </div>
+          </div>
+          <div class="field-row-4">
+            <div class="field-group">
+              <label class="field-label" for="ncLlmNumCtx">Konteks num_ctx</label>
+              <input id="ncLlmNumCtx" class="field-input mono" type="number" min="2048" max="131072" step="1024" value="4096" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncLlmMaxIn">Batas Input</label>
+              <input id="ncLlmMaxIn" class="field-input mono" type="number" min="1200" max="32768" step="200" value="2200" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncLlmMaxOut">Batas Output</label>
+              <input id="ncLlmMaxOut" class="field-input mono" type="number" min="256" max="16384" step="256" value="1024" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncLlmThresh">Threshold (%)</label>
+              <input id="ncLlmThresh" class="field-input mono" type="number" min="0" max="99" step="1" value="85" />
+            </div>
+          </div>
+          <div class="field-row-2" data-level-min="power">
+            <div class="field-group">
+              <label class="field-label" for="ncLlmReasoningBudget">Batas Reasoning (tok)</label>
+              <input id="ncLlmReasoningBudget" class="field-input mono" type="number" min="0" max="8192" step="128" value="384" />
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncLlmTemp">Temperatur (0.0 sampai 1.5)</label>
+              <input id="ncLlmTemp" class="field-input mono" type="number" min="0" max="1.5" step="0.1" value="0.7" />
+            </div>
+          </div>
+          <div class="field-row-2">
+            <label class="checkbox-row">
+              <input type="checkbox" id="ncDisableThreshold" />
+              <span>Matikan Threshold Peringatan Token (untuk model lokal).</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="ncDisableTokenLimits" />
+              <span>Matikan Batas Token Input &amp; Output (Mode Bebas Lokal).</span>
+            </label>
+          </div>
+          <label class="checkbox-row">
+            <input type="checkbox" id="ncLlmNoThink" checked />
+            <span>Nonaktifkan atau batasi mode thinking otomatis untuk Qwen3 / Qwen3.5 (lebih cepat dan hemat token).</span>
+          </label>
+          <label class="checkbox-row" id="ncCloudConsentRow" style="display:none; border-color: rgba(225, 29, 72, 0.5);">
+            <input type="checkbox" id="ncCloudConsentCb" />
+            <span>Saya paham data skenario dikirim ke penyedia BYOM cloud ini dan tidak akan memasukkan PII nyata (UU PDP).</span>
+          </label>
+          <div id="ncLlmTestBanner" class="risk-banner is-info" style="display:none;"></div>
+        </div>
+
+        <!-- TAB 5: Config Misc & Developer -->
+        <div class="wizard-pane" id="wizardPane-misc">
+          <div class="field-row-2">
+            <div class="field-group">
+              <label class="field-label" for="ncLanguage">Bahasa Narasi</label>
+              <select id="ncLanguage" class="field-select">
+                <option value="id" selected>Bahasa Indonesia Alami</option>
+                <option value="en">English</option>
+                <option value="bilingual">Bilingual (Indonesia + Istilah Inggris)</option>
+              </select>
+            </div>
+            <div class="field-group">
+              <label class="field-label" for="ncSeed">RNG Seed Deterministik (opsional, kosong = acak)</label>
+              <input id="ncSeed" class="field-input mono" type="number" min="1" max="9999999" placeholder="Contoh: 42" />
+            </div>
+          </div>
+
+          <div class="field-group">
+            <label class="field-label" for="ncBoundaries">Batasan Konten / Topik yang Dihindari (Boundaries)</label>
+            <textarea id="ncBoundaries" class="field-textarea" rows="2" placeholder="Contoh: Hindari kekerasan grafis; fokus pada dialog diplomasi dan bukti tertulis."></textarea>
+          </div>
+
+          <div class="field-row-2">
+            <label class="checkbox-row">
+              <input type="checkbox" id="ncShowChoices" checked />
+              <span>Tampilkan 3 tombol Pilihan Cepat di atas kotak ketik.</span>
+            </label>
+            <label class="checkbox-row">
+              <input type="checkbox" id="ncVerbose" checked />
+              <span>Aktifkan Mode Verbose Real-Time (pantau fase Reasoning vs Menulis, token, dan tok/s).</span>
+            </label>
+          </div>
+
+          <div class="memory-box" data-level-min="power">
+            <div class="memory-box-title">Alat Power / Developer: Ekspor &amp; Impor Config JSON</div>
+            <textarea id="ncConfigJsonBox" class="field-textarea mono" rows="4" placeholder='Klik "Muat ke JSON" untuk menyalin konfigurasi saat ini, atau tempel JSON config lalu klik "Terapkan JSON".'></textarea>
+            <div style="display:flex; gap:8px; justify-content:flex-end;">
+              <button type="button" class="btn btn-secondary" id="btnNcExportCfgJson">Muat ke JSON</button>
+              <button type="button" class="btn btn-secondary" id="btnNcImportCfgJson">Terapkan JSON</button>
+            </div>
+          </div>
+        </div>
+
+        <div class="inline-error" id="ncFormError" role="alert"></div>
+      </div>
+
+      <div class="modal-foot" style="justify-content:space-between;">
+        <span style="font-size:11px; color:var(--text-muted);" id="ncFooterHint">Wajib isi Judul dan Premis di Tab 2 (Config Cerita), atau pilih Template di Tab 1.</span>
+        <div style="display:flex; gap:8px;">
+          <button type="button" class="btn btn-secondary" data-close-modal="modalNewConv">Batal</button>
+          <button type="button" class="btn btn-primary" id="btnCreateNewConv">Buat dan Mulai Percakapan</button>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ===================================================================== -->
+  <!-- MODAL 7: QUICK GUIDE FOR CASUAL USERS                                 -->
+  <!-- ===================================================================== -->
+  <div class="modal-backdrop" id="modalGuide" role="dialog" aria-modal="true" aria-labelledby="modalGuideTitle">
+    <div class="modal-dialog is-wide">
+      <div class="modal-head">
+        <h2 class="modal-title" id="modalGuideTitle">
+          <span data-icon="book-open" data-size="18"></span>
+          <span>Panduan Singkat Whenyhh.ai (Ramah Pengguna Awam)</span>
+        </h2>
+        <button type="button" class="mini-icon-btn" data-close-modal="modalGuide" aria-label="Tutup" data-icon="x"></button>
+      </div>
+      <div class="modal-body">
+        <div class="risk-banner is-info">
+          Whenyhh.ai membantu Anda menjalankan simulasi percakapan dan cerita bercabang tanpa takut AI melupakan konteks awal. Seluruh memori karakter, relasi, dan cabang cerita disimpan rapi di komputer Anda.
+        </div>
+        <div class="guide-steps-grid">
+          <div class="guide-step-card">
+            <div class="guide-step-num">1. Buat atau Pilih Percakapan</div>
+            <div class="guide-step-title">Panel Paling Kiri (Rail)</div>
+            <div class="guide-step-text">Klik ikon UM, KB, atau KR untuk mencoba skenario bawaan, atau klik tombol + untuk merancang percakapan baru Anda sendiri lengkap dengan pengaturan level Awam, Power, atau Developer.</div>
+          </div>
+          <div class="guide-step-card">
+            <div class="guide-step-num">2. Kirim Aksi dan Pantau Proses</div>
+            <div class="guide-step-title">Arena Chat Utama</div>
+            <div class="guide-step-text">Ketik aksi bebas atau klik salah satu dari 3 pilihan cepat. Saat model lokal bekerja, kartu Verbose langsung memperlihatkan apakah AI sedang Reasoning (berpikir) atau Menulis beserta jumlah tokennya.</div>
+          </div>
+          <div class="guide-step-card">
+            <div class="guide-step-num">3. Cabangkan Cerita (Fork)</div>
+            <div class="guide-step-title">Graf Cabang di Bagian Atas</div>
+            <div class="guide-step-text">Ingin mencoba keputusan lain dari giliran sebelumnya? Klik tombol Fork di baris graf atau arahkan kursor ke pesan lama. Cabang utama tetap utuh dan tidak rusak.</div>
+          </div>
+          <div class="guide-step-card">
+            <div class="guide-step-num">4. Cek Karakter, Relasi, dan Memori</div>
+            <div class="guide-step-title">Panel Inspektor Kanan</div>
+            <div class="guide-step-text">Lihat suasana hati aktor, panah kepercayaan dua arah, grafik penghematan token, serta tombol Edit Memori atau Merge yang selalu menampilkan peringatan dampak sebelum diterapkan.</div>
+          </div>
+        </div>
+        <div class="memory-box">
+          <div class="memory-box-title">Tips Model AI Lokal &amp; Perintah Cepat</div>
+          <div style="font-size:12px; color:var(--text-secondary); line-height:1.55;">
+            Klik ikon Gerigi di pojok kiri bawah untuk memilih <strong>LM Studio / GGUF lokal</strong>, <strong>Ollama</strong>, <strong>BYOM Cloud Gratis</strong>, atau <strong>Mock Offline</strong>. Anda juga bisa mengetik perintah cepat langsung di kotak chat: <code>/new</code> (percakapan baru), <code>/fork nama</code> (cabang baru), <code>/sim 5</code>, <code>/mode prose|rp|tutor</code>, <code>/level casual|power|developer</code>, <code>/verbose</code>, dan <code>/faq</code>.
+          </div>
+        </div>
+      </div>
+      <div class="modal-foot">
+        <button type="button" class="btn btn-secondary" id="btnGuideStartNew">Buat Percakapan Baru</button>
+        <button type="button" class="btn btn-primary" data-close-modal="modalGuide">Mengerti, Kembali ke Workbench</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Cursor-Following Hover Description Tooltip -->
+  <div class="cursor-tooltip" id="cursorTooltip" role="tooltip" aria-hidden="true"></div>
+
+  <!-- Floating Channel / Conversation Context Action Menu (Left-Click ... or Right-Click) -->
+  <div class="context-action-menu" id="contextActionMenu" role="menu" aria-hidden="true"></div>
+
+  <div class="toast-bar" id="toastBar" role="status" aria-live="polite"></div>
+
+  <!-- Local zero-CDN scripts -->
+  <script src="/vendor/purify.min.js"></script>
+  <script src="/vendor/marked.min.js"></script>
+  <script src="/js/icons.js"></script>
+  <script src="/js/api.js?v=20261202e"></script>
+  <script src="/js/dag_view.js"></script>
+  <script src="/js/relation_view.js"></script>
+  <script src="/js/telemetry.js"></script>
+  <script src="/js/ollama_manager.js?v=20261202e"></script>
+  <script src="/js/modals.js?v=20261202e"></script>
+  <script src="/js/ui_interactions.js"></script>
+  <script src="/js/macros.js?v=20261202d"></script>
+  <script src="/js/home_and_folders.js?v=20261202d"></script>
+  <script src="/js/new_conversation.js?v=20261202d"></script>
+  <script src="/js/aonnoy_fx.js?v=20261202d"></script>
+  <script src="/js/app.js?v=20261202d"></script>
 </body>
 </html>

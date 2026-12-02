@@ -1,47 +1,133 @@
 {
-  "scenario_id": "kebijakan_parkir",
-  "title": "Kebijakan Parkir Kampus",
-  "premise": "Rektorat universitas berencana menaikkan tarif parkir mobil dari Rp3.000 menjadi Rp10.000 per hari dan mengalihkan subsidi ke jalur sepeda serta shuttle bus kampus. Tiga pemangku kepentingan utama harus bernegosiasi sebelum keputusan final diumumkan minggu depan.",
-  "world_rules": "Kamu adalah narator simulasi kebijakan kampus berbahasa Indonesia. Simulasi ini bersifat eksploratif dan non-preskriptif. Hasil simulasi BUKAN rekomendasi kebijakan nyata. Jangan memihak satu pihak.",
+  "scenario_id": "seed_kebijakan_parkir",
+  "branch_id": "br_main_parkir",
+  "root_node_id": "nd_s0_parkir",
+  "title": "Simulasi Kebijakan Parkir & Transportasi Hijau Kampus",
+  "segment": "kebijakan",
+  "premise": "Rektorat merencanakan skema tarif parkir progresif kendaraan bermotor pribadi dan pembatasan akses mobil ke jalur dalam kampus dalam lima pekan. Pengguna memfasilitasi dialog antara mahasiswa komuter, pengelola kantin UMKM, dan kepala unit keamanan.",
+  "world_rules": "Simulasi kebijakan eksploratif non-preskriptif (human-in-the-loop). Tampilkan pertukaran kepentingan nyata antar-pemangku kepentingan secara berimbang tanpa memihak satu kubu atau mengklaim prediksi statistik pasti.",
   "rng_seed": 202,
-  "actor_cores": [
+  "ticking_clocks": {
+    "pekan_menuju_implementasi": 5
+  },
+  "opening_narrative": "Ruang rapat lantai dua terasa dingin oleh pendingin udara, tetapi suasana di sekeliling meja panjang langsung menghangat. Bima membuka catatan pengeluaran bensin dan ongkos harian mahasiswa komuter dari pinggiran kota. Di sisi kanan, Pak Hendra menampilkan peta titik kemacetan gerbang utama yang kerap menghambat ambulans dan pejalan kaki. Sementara itu, Bu Sari menanyakan apakah mobil pemasok bahan baku kantin pagi hari ikut terkena tarif baru.",
+  "opening_arc_summary": "Rapat perdana kebijakan parkir hijau dibuka. Tiga kelompok kepentingan membawa kekhawatiran berbeda dengan tenggat implementasi lima pekan.",
+  "initial_anchors": [
     {
-      "actor_id": "wakil_rektor",
-      "name": "Prof. Hartono",
-      "role": "Wakil Rektor Bidang Umum",
-      "traits": ["pragmatis", "berorientasi data", "menghindari konfrontasi publik"],
-      "backstory": "Bertanggung jawab atas pengelolaan fasilitas kampus selama 4 tahun. Mendapat tekanan dari rektor untuk meningkatkan pendapatan non-SPP dan mengurangi kemacetan internal kampus."
+      "anchor_text": "Tenggat implementasi kebijakan transportasi hijau kampus adalah lima pekan",
+      "severity": 3
     },
     {
-      "actor_id": "bem_farhan",
-      "name": "Farhan",
-      "role": "Ketua BEM Universitas",
-      "traits": ["vokal", "idealis", "pandai menggalang dukungan"],
-      "backstory": "Mahasiswa semester 7 yang terpilih dengan platform keadilan biaya kampus. Mendapat banyak keluhan dari mahasiswa komuter yang bergantung pada kendaraan pribadi karena jalur transportasi umum ke kampus sangat terbatas."
-    },
-    {
-      "actor_id": "kantin_bu_sri",
-      "name": "Bu Sri",
-      "role": "Koordinator Pedagang Kantin Kampus",
-      "traits": ["protektif terhadap pedagang kecil", "negosiator ulet", "skeptis terhadap birokrasi"],
-      "backstory": "Mewakili 23 pedagang kantin dan warung di area kampus. Khawatir kenaikan tarif parkir akan mengurangi jumlah pengunjung luar yang makan di kantin kampus, menurunkan omzet pedagang kecil."
+      "anchor_text": "Pemasok logistik kantin membutuhkan akses kendaraan setiap pagi pukul 05.30",
+      "severity": 2
     }
   ],
-  "initial_state": {
-    "narrative": "Ruang rapat lantai 3 Gedung Rektorat, Senin pagi. Prof. Hartono membuka rapat konsultasi publik terbatas dengan membagikan dokumen analisis biaya-manfaat setebal 12 halaman. Farhan, yang baru tiba dengan jaket BEM-nya, langsung membuka halaman proyeksi dampak terhadap mahasiswa komuter. Bu Sri, duduk di ujung meja dengan map berisi tanda tangan 23 pedagang kantin, menunggu giliran bicara sambil membaca angka proyeksi penurunan pengunjung.",
-    "arc_summary": "Rapat konsultasi tarif parkir kampus dimulai. Tiga pihak berkepentingan bersiap menyampaikan posisi masing-masing.",
-    "actor_states": [
-      {"actor_id": "wakil_rektor", "mood": 2, "energy": 3, "safety": 3, "social": 3, "esteem": 4, "location": "Ruang rapat rektorat", "ticking_clock": "Keputusan final harus diumumkan Jumat depan"},
-      {"actor_id": "bem_farhan", "mood": 2, "energy": 4, "safety": 3, "social": 4, "esteem": 3, "location": "Ruang rapat rektorat", "ticking_clock": "Rapat BEM darurat besok sore"},
-      {"actor_id": "kantin_bu_sri", "mood": 1, "energy": 3, "safety": 2, "social": 3, "esteem": 3, "location": "Ruang rapat rektorat", "ticking_clock": "Pedagang menunggu kabar hari ini"}
-    ],
-    "relation_edges": [
-      {"source_actor_id": "wakil_rektor", "target_actor_id": "bem_farhan", "trust": 1, "affinity": 0, "tension": 2, "bond_event": ""},
-      {"source_actor_id": "bem_farhan", "target_actor_id": "wakil_rektor", "trust": 0, "affinity": -1, "tension": 3, "bond_event": "Pernah berdebat soal kenaikan UKT tahun lalu"},
-      {"source_actor_id": "wakil_rektor", "target_actor_id": "kantin_bu_sri", "trust": 2, "affinity": 1, "tension": 1, "bond_event": ""},
-      {"source_actor_id": "kantin_bu_sri", "target_actor_id": "wakil_rektor", "trust": 1, "affinity": 0, "tension": 2, "bond_event": "Janji renovasi kantin belum ditepati"},
-      {"source_actor_id": "bem_farhan", "target_actor_id": "kantin_bu_sri", "trust": 2, "affinity": 2, "tension": 0, "bond_event": ""},
-      {"source_actor_id": "kantin_bu_sri", "target_actor_id": "bem_farhan", "trust": 2, "affinity": 1, "tension": 0, "bond_event": ""}
-    ]
-  }
+  "actor_cores": [
+    {
+      "actor_id": "komuter_bima",
+      "name": "Bima",
+      "role": "Perwakilan Mahasiswa Komuter",
+      "core_identity": "Memperjuangkan keterjangkauan ongkos harian mahasiswa luar kota dan keandalan bus kampus.",
+      "voice_anchor": "Lugas, kritis, selalu merujuk angka pengeluaran harian."
+    },
+    {
+      "actor_id": "kantin_sari",
+      "name": "Bu Sari",
+      "role": "Perwakilan Paguyuban Kantin UMKM",
+      "core_identity": "Melindungi kelancaran pasokan bahan segar dan menjaga harga makanan tetap terjangkau.",
+      "voice_anchor": "Praktis, hangat, fokus pada dampak operasional harian."
+    },
+    {
+      "actor_id": "keamanan_hendra",
+      "name": "Pak Hendra",
+      "role": "Kepala Unit Keamanan & Ketertiban",
+      "core_identity": "Memprioritaskan keselamatan pejalan kaki, kelancaran akses darurat, dan ketertiban parkir.",
+      "voice_anchor": "Tegas, prosedural, terbuka pada uji coba terukur."
+    }
+  ],
+  "initial_states": [
+    {
+      "actor_id": "komuter_bima",
+      "location": "Ruang Rapat Rektorat",
+      "mood": 2,
+      "needs": {
+        "energy": 4,
+        "safety": 3,
+        "social": 3
+      },
+      "short_goal": "Menuntut subsidi transisi atau penambahan jadwal bus pengumpan"
+    },
+    {
+      "actor_id": "kantin_sari",
+      "location": "Ruang Rapat Rektorat",
+      "mood": 2,
+      "needs": {
+        "energy": 3,
+        "safety": 3,
+        "social": 4
+      },
+      "short_goal": "Mendapatkan pengecualian akses bagi kendaraan logistik kantin"
+    },
+    {
+      "actor_id": "keamanan_hendra",
+      "location": "Ruang Rapat Rektorat",
+      "mood": 2,
+      "needs": {
+        "energy": 4,
+        "safety": 4,
+        "social": 2
+      },
+      "short_goal": "Menurunkan kepadatan parkir liar di gerbang utama"
+    }
+  ],
+  "initial_relations": [
+    {
+      "source_actor_id": "komuter_bima",
+      "target_actor_id": "keamanan_hendra",
+      "trust": -1,
+      "affinity": 0,
+      "tension": 2,
+      "relation_tag": "skeptis_tarif"
+    },
+    {
+      "source_actor_id": "keamanan_hendra",
+      "target_actor_id": "komuter_bima",
+      "trust": 1,
+      "affinity": 0,
+      "tension": 1,
+      "relation_tag": "butuh_dialog"
+    },
+    {
+      "source_actor_id": "kantin_sari",
+      "target_actor_id": "keamanan_hendra",
+      "trust": 0,
+      "affinity": 1,
+      "tension": 2,
+      "relation_tag": "cemas_logistik"
+    },
+    {
+      "source_actor_id": "keamanan_hendra",
+      "target_actor_id": "kantin_sari",
+      "trust": 1,
+      "affinity": 1,
+      "tension": 1,
+      "relation_tag": "kooperatif"
+    },
+    {
+      "source_actor_id": "komuter_bima",
+      "target_actor_id": "kantin_sari",
+      "trust": 2,
+      "affinity": 2,
+      "tension": 0,
+      "relation_tag": "sekutu_biaya"
+    },
+    {
+      "source_actor_id": "kantin_sari",
+      "target_actor_id": "komuter_bima",
+      "trust": 2,
+      "affinity": 2,
+      "tension": 0,
+      "relation_tag": "pelanggan_utama"
+    }
+  ]
 }

@@ -1,48 +1,20 @@
-# Python
-__pycache__/
-*.py[cod]
-*$py.class
-*.so
+# Python virtual environments & bytecode
 .venv/
 venv/
-env/
-*.egg-info/
-dist/
-build/
-.eggs/
+__pycache__/
+*.py[cod]
+.pytest_cache/
 
-# Environment & secrets
+# Secrets & local database files (NEVER commit)
 .env
 .env.*
-*.env
-
-# Database
+!.env.example
 *.db
 *.db-wal
 *.db-shm
 
-# IDE
-.vscode/
-.idea/
-*.swp
-*.swo
-*~
-
-# OS
+# OS & editor clutter
 .DS_Store
 Thumbs.db
-desktop.ini
-
-# static/css/app.css  ← COMMITTED (berisi reset + custom CSS mandiri)
-
-# Tailwind CLI binary (opsional, download sendiri jika perlu)
-tailwindcss.exe
-tailwindcss
-
-# Coverage
-htmlcov/
-.coverage
-.pytest_cache/
-
-# Misc
-*.log
+.vscode/
+.idea/

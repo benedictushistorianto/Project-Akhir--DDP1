@@ -1,1 +1,1 @@
-# app package
+"""Paket utama aplikasi Whenyhh.ai."""

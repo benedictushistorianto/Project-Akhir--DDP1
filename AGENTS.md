@@ -7,11 +7,11 @@
 
 ## Commands
 
-*(Seluruh perintah di bawah berstatus unverified sampai scaffold awal dibuat dan dijalankan.)*
+*(Perintah `uv sync` dan `uv run pytest -v` berstatus verified pada Windows Python 3.12+; `app.css` sudah utuh mandiri 100% offline.)*
 
 - `uvicorn app.main:app --host 127.0.0.1 --port 8000 --reload` — wajib bind ke `127.0.0.1` (bukan `0.0.0.0`) agar server LLM lokal tidak terbuka ke jaringan kampus.
-- `pytest -v` — menjalankan suite deterministik bebas GPU melalui `app.dependency_overrides` dan `MockLLMAdapter`.
-- `./tailwindcss -i ./static/css/input.css -o ./static/css/app.css --minify` — kompilasi CSS offline menggunakan Tailwind v4 Standalone CLI (tanpa Node.js/npm).
+- `uv run pytest -v` (atau `pytest -v`) — menjalankan 9 suite deterministik (78 uji) bebas GPU melalui `app.dependency_overrides` dan `MockLLMAdapter`.
+- `./tailwindcss -i ./static/css/input.css -o ./static/css/app.css --minify` — kompilasi ulang opsional dari `static/css/cockpit.css` via Tailwind v4 Standalone CLI (`static/css/app.css` saat ini sudah utuh mandiri offline).
 - Variabel Ollama wajib sebelum demo GPU 8GB + OBS: `OLLAMA_FLASH_ATTENTION=1`, `OLLAMA_KV_CACHE_TYPE=q8_0`, `OLLAMA_CONTEXT_LENGTH=4096`.
 
 ## Read first — when relevant
@@ -35,7 +35,7 @@ Baca hanya dokumen yang relevan dengan tugas saat ini agar hemat token API. Prog
 - **Thinking Mode Model Lokal:** Untuk Qwen3/Qwen3.5 pada Ollama kirim `think: false` (bukan `/no_think` dan bukan `model_kwargs`); selalu bersihkan tag `<think>...</think>` dan `<|channel>thought` sebelum `json-repair`.
 - **Anti-HTTP 500 saat LLM Gagal:** Maksimal 1x *self-healing retry* lalu jatuh ke *Deterministic Safe Fallback* (state lama dipertahankan + lencana kuning di UI).
 - **Cytoscape Relasi Asimetris:** Gunakan `'curve-style': 'bezier'` dan `'target-arrow-shape': 'triangle'` agar panah `A -> B` dan `B -> A` terpisah.
-- **UI Anti-AI-Slop:** Dilarang keras aksen ungu/indigo, font Inter/Geist, ikon emoji fungsional (hanya Lucide outline), gradien neon, kartu 3-kolom identik, em-dash/middle-dot pada teks UI, atau absennya `prefers-reduced-motion: reduce`.
+- **UI Anti-AI-Slop & Layout Isolation:** Dilarang keras aksen ungu/indigo, font Inter/Geist, ikon emoji fungsional (hanya Lucide outline), gradien neon, kartu 3-kolom/2x2 simetris generik, layar welcome ala ChatGPT di tengah sesi aktif, topbar lebih dari 3 zona tanpa dropdown overflow, bahasa Inggris-Indonesia campur-aduk, em-dash/en-dash/middle-dot pada teks UI, atau absennya `prefers-reduced-motion: reduce`. Pisahkan tegas `data-view="launcher"` vs `data-view="workspace"`.
 - **Disiplin Biaya Claude API $100 USD & Mode Belajar DDP1:** Jangan baca seluruh repo jika tidak perlu; batasi suntingan ke 1-3 berkas per sesi; jalankan uji terfokus (`pytest tests/test_<target>.py -v`) sebelum full suite; setelah selesai menulis kode, wajib sertakan ringkasan 3-5 baris dalam Bahasa Indonesia sederhana agar seluruh anggota tim paham sebelum commit/PR.
 
 ## Protected areas
@@ -51,7 +51,7 @@ Baca hanya dokumen yang relevan dengan tugas saat ini agar hemat token API. Prog
 - **Never send:** Kunci API (`X-LLM-API-Key`), data pribadi warga/PII nyata (pada mode BYOM cloud), berkas sistem, atau seluruh isi tabel SQLite mentah.
 - **AI can do:** Read-only context input -> mengembalikan JSON terstruktur `TurnResponse` (prosa + delta kecil). AI tidak memiliki akses tulis langsung ke SQLite atau eksekusi alat otonom.
 - **Needs approval:** Persetujuan aktif modal T&C (UU PDP & SE Menkominfo 9/2023) sebelum sesi pertama; pemilihan penyedia BYOM cloud pihak ketiga oleh pengguna.
-- **How to verify behavior:** `pytest tests/test_context_compiler_o1.py tests/test_llm_resilience.py -v` (unverified sampai suite dibuat).
+- **How to verify behavior:** `uv run pytest tests/test_context_compiler_o1.py tests/test_llm_resilience.py tests/test_memory_editor_and_anti_amnesia.py -v` (verified).
 - **Fallback:** *Deterministic Safe Fallback* — tampilkan narasi terselamatkan (atau pesan ramah jika *timeout*), pertahankan status lama tanpa mutasi, dan tampilkan lencana peringatan kuning di UI (HTTP 200).
 
 ## Done means

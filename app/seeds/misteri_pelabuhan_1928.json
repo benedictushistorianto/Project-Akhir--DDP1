@@ -1,47 +1,133 @@
 {
-  "scenario_id": "misteri_pelabuhan_1928",
-  "title": "Misteri Pelabuhan 1928",
-  "premise": "Tahun 1928, pelabuhan Tanjung Priok menjadi titik pertemuan berbagai kepentingan: perdagangan rempah, pergerakan nasionalis muda, dan jaringan intelijen kolonial. Seorang jurnalis muda Melayu menemukan catatan misterius di gudang pelabuhan yang bisa mengubah nasib sebuah kapal dan penumpangnya.",
-  "world_rules": "Kamu adalah narator fiksi sejarah interaktif berbahasa Indonesia berlatar 1928 Hindia Belanda. Gunakan bahasa yang sesuai era. Semua karakter dan peristiwa adalah FIKSI terinspirasi konteks sejarah. Jangan mengklaim akurasi sejarah absolut.",
+  "scenario_id": "seed_misteri_pelabuhan_1928",
+  "branch_id": "br_main_pelabuhan",
+  "root_node_id": "nd_s0_pelabuhan",
+  "title": "Misteri Arsip Pelabuhan Nusantara 1928",
+  "segment": "kreator",
+  "premise": "Malam berkabut di gudang pabean Pelabuhan Nusantara, 1928. Satu peti manifes muatan rempah dan peta rute dagang hilang sebelum kapal uap S.S. Merpati berlayar enam jam lagi. Tiga tokoh menyimpan motif tersembunyi yang saling bertaut.",
+  "world_rules": "Fiksi misteri sejarah bergaya investigatif dengan konsistensi bukti fisik yang ketat. Jangan memaksa pengakuan terlalu cepat; biarkan petunjuk, alibi, dan kecurigaan searah berkembang mengikuti pilihan pertanyaan dan percabangan alur pengguna.",
   "rng_seed": 303,
-  "actor_cores": [
+  "ticking_clocks": {
+    "jam_kapal_berlayar": 6
+  },
+  "opening_narrative": "Lampu minyak di kantor arsip pelabuhan bergoyang pelan saat angin laut menerobos celah jendela kayu. Kunci kuningan lemari besi masih menancap, tetapi map kulit berisi manifes muatan S.S. Merpati telah lenyap tanpa bekas congkelan. Ratna, juru tulis arsip, menahan napas sambil menatap bekas lumpur hitam di dekat meja. Dari ambang pintu, Syahbandar Willem menuntut daftar muatan segera ditemukan sebelum fajar, sedangkan Nahkoda Hasan berdiri bersedekap sambil melirik arloji sakunya.",
+  "opening_arc_summary": "Manifes S.S. Merpati hilang tanpa tanda pembobolan enam jam sebelum kapal berlayar. Jejak lumpur hitam ditemukan di dekat lemari arsip.",
+  "initial_anchors": [
     {
-      "actor_id": "halim",
-      "name": "Halim",
-      "role": "Jurnalis muda koran Kaoem Moeda",
-      "traits": ["ingin tahu", "idealis", "pandai menyamar"],
-      "backstory": "Anak pedagang batik Solo yang merantau ke Batavia untuk menjadi wartawan. Menulis dengan nama samaran di koran pergerakan. Baru menemukan catatan mencurigakan tentang pengiriman senjata yang disamarkan sebagai kargo rempah."
+      "anchor_text": "Lemari arsip terbuka dengan kunci asli tanpa bekas congkelan",
+      "severity": 3
     },
     {
-      "actor_id": "meneer_de_vries",
-      "name": "Meneer de Vries",
-      "role": "Kepala gudang VOC Heritage Trading",
-      "traits": ["kalkulatif", "berwibawa", "menyimpan rahasia"],
-      "backstory": "Keturunan Indo-Belanda yang mengelola gudang perdagangan terbesar di pelabuhan. Di balik fasad bisnisnya, ia menjadi perantara gelap antara pedagang senjata dan kelompok yang identitasnya masih misterius."
-    },
-    {
-      "actor_id": "siti_aminah",
-      "name": "Siti Aminah",
-      "role": "Pemilik warung kopi pelabuhan",
-      "traits": ["cerdas", "pendengar ulung", "jaringan informasi luas"],
-      "backstory": "Janda pedagang yang warung kopinya menjadi tempat berkumpul buruh pelabuhan, pelaut, dan sesekali mata-mata. Mendengar banyak bisikan tapi pandai menyimpan rahasia. Diam-diam mendukung pergerakan nasionalis."
+      "anchor_text": "Terdapat bekas lumpur hitam pelabuhan di dekat meja juru tulis",
+      "severity": 2
     }
   ],
-  "initial_state": {
-    "narrative": "Senja di pelabuhan Tanjung Priok, 1928. Bau garam laut bercampur dengan aroma cengkeh dari tumpukan karung di dermaga. Halim berjalan melewati deretan gudang tua sambil mencengkeram lipatan kertas yang ditemukannya tadi pagi di balik papan lantai gudang nomor tujuh. Catatan itu berisi kode-kode angka dan nama kapal \"Koningin der Oceanen\" yang dijadwalkan berlabuh besok subuh. Di ujung dermaga, lampu minyak warung kopi Siti Aminah masih menyala, ditemani suara gramofon samar memutar keroncong. Dari jendela lantai dua gudang VOC Heritage Trading, siluet Meneer de Vries tampak mengamati dermaga dengan teropong kuningan.",
-    "arc_summary": "Halim menemukan catatan misterius di gudang pelabuhan yang menghubungkan kapal Koningin der Oceanen dengan aktivitas mencurigakan.",
-    "actor_states": [
-      {"actor_id": "halim", "mood": 2, "energy": 3, "safety": 2, "social": 3, "esteem": 2, "location": "Dermaga pelabuhan", "ticking_clock": "Kapal tiba besok subuh"},
-      {"actor_id": "meneer_de_vries", "mood": 2, "energy": 3, "safety": 3, "social": 2, "esteem": 4, "location": "Gudang VOC Heritage Trading", "ticking_clock": ""},
-      {"actor_id": "siti_aminah", "mood": 2, "energy": 3, "safety": 3, "social": 4, "esteem": 3, "location": "Warung kopi pelabuhan", "ticking_clock": ""}
-    ],
-    "relation_edges": [
-      {"source_actor_id": "halim", "target_actor_id": "meneer_de_vries", "trust": -2, "affinity": 0, "tension": 3, "bond_event": "Dicurigai terlibat perdagangan gelap"},
-      {"source_actor_id": "meneer_de_vries", "target_actor_id": "halim", "trust": -1, "affinity": 0, "tension": 2, "bond_event": "Wartawan yang terlalu ingin tahu"},
-      {"source_actor_id": "halim", "target_actor_id": "siti_aminah", "trust": 3, "affinity": 2, "tension": 0, "bond_event": "Sering minum kopi sambil mendengar cerita"},
-      {"source_actor_id": "siti_aminah", "target_actor_id": "halim", "trust": 2, "affinity": 2, "tension": 0, "bond_event": "Anak muda yang mengingatkan mendiang suami"},
-      {"source_actor_id": "meneer_de_vries", "target_actor_id": "siti_aminah", "trust": 1, "affinity": 0, "tension": 1, "bond_event": ""},
-      {"source_actor_id": "siti_aminah", "target_actor_id": "meneer_de_vries", "trust": -1, "affinity": -1, "tension": 2, "bond_event": "Pernah melihat transaksi mencurigakan malam hari"}
-    ]
-  }
+  "actor_cores": [
+    {
+      "actor_id": "juru_tulis_ratna",
+      "name": "Ratna",
+      "role": "Juru Tulis Arsip Pelabuhan",
+      "core_identity": "Teliti mencatat setiap ketidaksesuaian angka muatan, namun melindungi keselamatan keluarganya.",
+      "voice_anchor": "Halus, observatif, memilih kata dengan sangat hati-hati."
+    },
+    {
+      "actor_id": "syahbandar_willem",
+      "name": "Willem",
+      "role": "Syahbandar Pelabuhan",
+      "core_identity": "Terobsesi menjaga wibawa jabatan dan takut skandal muatan ilegal terbongkar sebelum inspeksi.",
+      "voice_anchor": "Berwibawa, dingin, cepat tersinggung jika otoritasnya dipertanyakan."
+    },
+    {
+      "actor_id": "nahkoda_hasan",
+      "name": "Nahkoda Hasan",
+      "role": "Nahkoda S.S. Merpati",
+      "core_identity": "Setia pada awak kapalnya, enggan membawa kargo gelap yang membahayakan pelayaran.",
+      "voice_anchor": "Singkat, terus terang, berpengalaman membaca gelagat orang."
+    }
+  ],
+  "initial_states": [
+    {
+      "actor_id": "juru_tulis_ratna",
+      "location": "Kantor Arsip Pelabuhan",
+      "mood": 1,
+      "needs": {
+        "energy": 3,
+        "safety": 2,
+        "social": 3
+      },
+      "short_goal": "Menyembunyikan salinan catatan kas cadangan sampai tahu siapa yang bisa dipercaya"
+    },
+    {
+      "actor_id": "syahbandar_willem",
+      "location": "Kantor Arsip Pelabuhan",
+      "mood": 1,
+      "needs": {
+        "energy": 4,
+        "safety": 3,
+        "social": 2
+      },
+      "short_goal": "Menemukan manifes tanpa memicu pemeriksaan kantor pusat"
+    },
+    {
+      "actor_id": "nahkoda_hasan",
+      "location": "Dermaga Gudang B",
+      "mood": 2,
+      "needs": {
+        "energy": 4,
+        "safety": 4,
+        "social": 3
+      },
+      "short_goal": "Memastikan muatan resmi sesuai sebelum tali tambat dilepas"
+    }
+  ],
+  "initial_relations": [
+    {
+      "source_actor_id": "juru_tulis_ratna",
+      "target_actor_id": "syahbandar_willem",
+      "trust": -2,
+      "affinity": -1,
+      "tension": 3,
+      "relation_tag": "curiga_atasan"
+    },
+    {
+      "source_actor_id": "syahbandar_willem",
+      "target_actor_id": "juru_tulis_ratna",
+      "trust": 0,
+      "affinity": 0,
+      "tension": 2,
+      "relation_tag": "mengawasi_ketat"
+    },
+    {
+      "source_actor_id": "nahkoda_hasan",
+      "target_actor_id": "syahbandar_willem",
+      "trust": -1,
+      "affinity": -1,
+      "tension": 2,
+      "relation_tag": "tidak_percaya"
+    },
+    {
+      "source_actor_id": "syahbandar_willem",
+      "target_actor_id": "nahkoda_hasan",
+      "trust": 1,
+      "affinity": 0,
+      "tension": 2,
+      "relation_tag": "butuh_pelayaran"
+    },
+    {
+      "source_actor_id": "juru_tulis_ratna",
+      "target_actor_id": "nahkoda_hasan",
+      "trust": 1,
+      "affinity": 1,
+      "tension": 1,
+      "relation_tag": "calon_sekutu"
+    },
+    {
+      "source_actor_id": "nahkoda_hasan",
+      "target_actor_id": "juru_tulis_ratna",
+      "trust": 1,
+      "affinity": 1,
+      "tension": 0,
+      "relation_tag": "menghormati"
+    }
+  ]
 }

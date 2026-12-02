@@ -1,1 +1,1 @@
-# app.routers package
+"""Paket endpoint REST FastAPI Whenyhh.ai."""
