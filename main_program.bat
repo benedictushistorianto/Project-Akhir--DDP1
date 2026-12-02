@@ -9,7 +9,7 @@ title Whenyhh.ai - Peluncur All-in-One (App + Ollama Hemat VRAM)
 echo ============================================================
 echo   Whenyhh.ai - Peluncur 1-Klik (Aplikasi + Ollama Lokal)
 echo   Alamat web   : http://127.0.0.1:8000
-echo   Kelola Ollama, Impor GGUF, Load/Unload, & Modifikasi Model
+echo   Kelola Ollama, Impor GGUF, Load/Unload, ^& Modifikasi Model
 echo   langsung dari menu 'Atur Model' di dalam aplikasi web.
 echo   Tekan Ctrl+C di jendela ini untuk menghentikan server web.
 echo ============================================================

@@ -36,27 +36,27 @@ if not exist ".venv\Scripts\python.exe" (
 
 echo Pilih cakupan pengujian:
 echo   [1] Jalankan SEMUA suite uji (disarankan sebelum commit/demo)
-echo   [2] Uji cepat LLM Resilience & Mode Bebas Lokal
-echo   [3] Uji cepat Audit UI Anti-AI-Slop & Offline
-echo   [4] Uji cepat Kontrak API & Worldbuilder/OOC
+echo   [2] Uji cepat LLM Resilience ^& Mode Bebas Lokal
+echo   [3] Uji cepat Audit UI Anti-AI-Slop ^& Offline
+echo   [4] Uji cepat Kontrak API ^& Worldbuilder/OOC
 echo.
 set "CHOICE=1"
 if not "%~1"=="" (
     echo [INFO] Menjalankan argumen kustom: pytest -v %*
-    uv run pytest -v %*
+    ".venv\Scripts\python.exe" -m pytest -v %*
     set "EXIT_CODE=%ERRORLEVEL%"
     goto :done
 )
 set /p CHOICE="Pilih nomor [1-4, Enter=1]: "
 
 if "%CHOICE%"=="2" (
-    uv run pytest tests/test_llm_resilience.py tests/test_context_compiler_o1.py -v
+    ".venv\Scripts\python.exe" -m pytest tests/test_llm_resilience.py tests/test_context_compiler_o1.py -v
 ) else if "%CHOICE%"=="3" (
-    uv run pytest tests/test_ui_static_audit.py -v
+    ".venv\Scripts\python.exe" -m pytest tests/test_ui_static_audit.py -v
 ) else if "%CHOICE%"=="4" (
-    uv run pytest tests/test_api_contracts.py tests/test_worldbuilder_and_ooc.py -v
+    ".venv\Scripts\python.exe" -m pytest tests/test_api_contracts.py tests/test_worldbuilder_and_ooc.py -v
 ) else (
-    uv run pytest -v
+    ".venv\Scripts\python.exe" -m pytest -v
 )
 set "EXIT_CODE=%ERRORLEVEL%"
 

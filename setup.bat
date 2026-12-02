@@ -7,7 +7,7 @@ set "PATH=%USERPROFILE%\.local\bin;%USERPROFILE%\.cargo\bin;%PATH%"
 title Whenyhh.ai - Inisiasi Lingkungan (uv sync)
 
 echo ============================================================
-echo   Whenyhh.ai - Setup & Inisiasi Lingkungan Python (uv)
+echo   Whenyhh.ai - Setup ^& Inisiasi Lingkungan Python (uv)
 echo   Folder: %CD%
 echo ============================================================
 echo.
