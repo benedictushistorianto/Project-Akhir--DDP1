@@ -4,9 +4,9 @@ Perbarui berkas ini setelah keputusan besar, penyelesaian fase, atau penemuan bu
 
 ## Current State
 
-- Current task: Manajer Layanan Ollama & GGUF Lokal terintegrasi penuh di dalam UI Whenyhh.ai (`/api/ollama/*` + `ollama_manager.js`: start/restart/stop hemat VRAM, monitor GPU VRAM & `ollama ps`, load/unload VRAM, dialog pilih & impor `.gguf`, serta modifikasi parameter model) dan peluncur 1-klik terpadu `main_program.bat` (total 102 uji otomatis lulus).
+- Current task: Manajer Layanan Ollama & GGUF Lokal terintegrasi penuh di dalam UI Whenyhh.ai (`/api/ollama/*` + `ollama_manager.js`), diperbarui agar kompatibel penuh dengan `SelectorEventLoop` Windows (`uvicorn --reload`) sehingga GPU NVIDIA terdeteksi akurat dan impor `.gguf` mendukung jendela pilih file + Drag & Drop (`/resolve-gguf` + streaming `/import-gguf-upload`), total 105 uji otomatis lulus.
 - Current phase: Phase 4 - Feature Freeze, Uji Demo Offline & Produksi Video 15 Menit (Hari 14-17: 6 Des - 10 Des 2026)
-- Next step: Klik ganda `main_program.bat` (1-klik menyalakan Ollama hemat VRAM + server web + buka browser), atur/impor/load model dari menu `Atur Model`, jalankan `testing.bat` (target `102 passed`), lalu rekam video demo YouTube <= 15 menit.
+- Next step: Klik ganda `main_program.bat` (1-klik menyalakan Ollama hemat VRAM + server web + buka browser), atur/impor/load model dari menu `Atur Model`, jalankan `testing.bat` (target `105 passed`), lalu rekam video demo YouTube <= 15 menit.
 - Blocked by: none (keputusan terbuka non-blocking: konfirmasi final tim 3 vs 4 orang).
 
 ## Decisions
@@ -39,6 +39,8 @@ Perbarui berkas ini setelah keputusan besar, penyelesaian fase, atau penemuan bu
 - [2026-11-24] Tambah Sapaan Dinamis Beranda, Pintasan Langsung Batas & Threshold Token di 4 titik UI, Alur Plug-and-Play AI Worldbuilder (`POST /api/scenarios/generate-blueprint`) dengan Gerbang Tinjauan & Persetujuan Draf sebelum simulasi + tombol `Advanced`, serta kelengkapan perintah `/` v1.5 (`/status`, `/branch`, `/switch`, `/snext`, `/fnext`, `/pov-*`, `/sim hold|twist|domain`, `/mode persona`, `/epilog`) dan saluran OOC `{str}` + parser data Pythonic (`POST /api/turns/ooc`; total 94 uji).
 
 - [2026-12-02] Audit Bug Hunter & Fix Mode Bebas Model Lokal (`enforce_token_limit=False`): (1) lengkapi `required` pada `flatten_json_schema` agar strict GBNF lokal tidak HTTP 400; (2) perluas otomatis `options.num_ctx` Ollama saat prompt panjang di mode bebas agar system prompt tidak tergusur KV-cache; (3) tangani `</think>` tanpa tag pembuka, pagar ` ```json ` tak tertutup, keluaran multi-JSON/list, dan tambahkan normalisasi toleran Lapis 2.5 (`_coerce_turn_response_dict`) + timeout lokal longgar (300d) + UTF-8 flush SSE di `api.js`; (4) validasi skema URL `http/https` anti-SSRF & sembunyikan detail raw exception SSE; (5) tambah paket lengkap `.bat` (`setup.bat`, `main_program.bat`, `testing.bat`, `start_ollama_8gb.bat`, `fetch_offline_vendor.bat`, `reset_db.bat`); (6) Deslop UI Neobrutalist Dark editorial (referensi Aonnoy Sengupta: grid asimetris 2 kolom, indeks mono `// 01..03`, dot-matrix, border tegas + hard offset shadow, gerak mekanis `<=110ms`) sambil mempertahankan kokpit Discord + GitKraken di halaman chat (total 98 uji lulus).
+
+- [2026-12-03] Fix bug GPU tidak terdeteksi & impor `.gguf` HTTP 500 di Windows `uvicorn --reload`: mengganti seluruh `asyncio.create_subprocess_exec` di `ollama_manager.py` menjadi `asyncio.to_thread(subprocess.run, ...)` karena `SelectorEventLoop` Windows melempar `NotImplementedError`; melengkapi query `nvidia-smi` (utilisasi + suhu + pilih GPU diskrit terbesar); serta mengganti input copy-paste path menjadi Jendela Pilih File Windows + Drag & Drop (`/api/ollama/resolve-gguf` untuk deteksi instan di disk lokal + fallback streaming `/api/ollama/import-gguf-upload` tanpa `python-multipart`; total 105 uji lulus).
 
 ## AI / Tooling Decisions
 
