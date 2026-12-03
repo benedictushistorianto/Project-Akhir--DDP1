@@ -15,6 +15,68 @@
     var onSelectModel = opts.onSelectModel || function () {};
     var busy = false;
     var lastStatus = null;
+    var selectedGguf = null;
+
+    function suggestAliasFromFilename(filename) {
+      var stem = String(filename || "").replace(/\.gguf$/i, "").toLowerCase();
+      var slug = stem.replace(/[^a-z0-9._-]+/g, "-").replace(/^[-.]+|[-.]+$/g, "");
+      return (slug.slice(0, 80) || "local-gguf");
+    }
+
+    function setProgress(visible, pct, label) {
+      var wrap = $("ollamaImportProgress");
+      var bar = $("ollamaImportProgressBar");
+      var lbl = $("ollamaImportProgressLabel");
+      if (!wrap) return;
+      wrap.style.display = visible ? "flex" : "none";
+      if (bar && pct !== undefined && pct !== null) {
+        bar.style.width = Math.max(0, Math.min(100, Number(pct) || 0)) + "%";
+      }
+      if (lbl && label !== undefined) {
+        lbl.textContent = label;
+      }
+    }
+
+    function setSelectedGguf(sel) {
+      selectedGguf = sel || null;
+      var pathHidden = $("ollamaImportPath");
+      var card = $("ollamaSelectedGgufCard");
+      var nameEl = $("ollamaSelectedGgufName");
+      var metaEl = $("ollamaSelectedGgufMeta");
+      var dropzone = $("ollamaGgufDropzone");
+      var aliasInput = $("ollamaImportName");
+
+      if (!selectedGguf) {
+        if (pathHidden) pathHidden.value = "";
+        if (card) card.style.display = "none";
+        if (dropzone) dropzone.classList.remove("has-selection");
+        return;
+      }
+
+      if (pathHidden) pathHidden.value = selectedGguf.path || "";
+      if (dropzone) dropzone.classList.add("has-selection");
+      if (card) card.style.display = "flex";
+      if (nameEl) nameEl.textContent = selectedGguf.name || "model.gguf";
+      if (metaEl) {
+        var sizeTxt = selectedGguf.sizeGb ? (selectedGguf.sizeGb + " GB") : "";
+        var modeTxt = selectedGguf.mode === "path"
+          ? ("Disk lokal instan: " + selectedGguf.path)
+          : "Mode unggah streaming ke Ollama lokal";
+        metaEl.textContent = sizeTxt ? (sizeTxt + " | " + modeTxt) : modeTxt;
+      }
+      if (aliasInput && selectedGguf.suggestedName) {
+        aliasInput.value = selectedGguf.suggestedName;
+      }
+    }
+
+    function clearSelectedGguf() {
+      if (busy) return;
+      setSelectedGguf(null);
+      setProgress(false, 0, "");
+      if ($("ollamaGgufFileInput")) $("ollamaGgufFileInput").value = "";
+      if ($("ollamaImportName")) $("ollamaImportName").value = "";
+      setBanner("", "info");
+    }
 
     function setBanner(msg, level) {
       var el = $("ollamaMgrStatusBanner");
@@ -36,6 +98,7 @@
         "btnOllamaRestart",
         "btnOllamaStop",
         "btnOllamaPickGguf",
+        "btnOllamaClearGguf",
         "btnOllamaImportGguf",
         "btnOllamaModifyModel"
       ];
@@ -76,9 +139,18 @@
           var usedGb = (snap.gpu.used_mb / 1024).toFixed(1);
           var totGb = (snap.gpu.total_mb / 1024).toFixed(1);
           var freeGb = (snap.gpu.free_mb / 1024).toFixed(1);
-          gpuEl.textContent = snap.gpu.name + " | VRAM: " + usedGb + " / " + totGb + " GB (Bebas " + freeGb + " GB)";
+          var extra = "";
+          if (snap.gpu.util_pct !== null && snap.gpu.util_pct !== undefined) {
+            extra += " | GPU " + snap.gpu.util_pct + "%";
+          }
+          if (snap.gpu.temp_c !== null && snap.gpu.temp_c !== undefined) {
+            extra += " | " + snap.gpu.temp_c + " C";
+          }
+          gpuEl.textContent = snap.gpu.name + " | VRAM: " + usedGb + " / " + totGb + " GB (Bebas " + freeGb + " GB)" + extra;
+          gpuEl.classList.add("is-gpu-ok");
         } else {
           gpuEl.textContent = "GPU NVIDIA tidak terdeteksi oleh nvidia-smi (mode CPU / iGPU).";
+          gpuEl.classList.remove("is-gpu-ok");
         }
       }
 
@@ -161,6 +233,9 @@
             ? "Belum ada model terdaftar di Ollama. Gunakan form Impor GGUF Lokal di bawah."
             : "Layanan Ollama belum aktif.";
           instList.appendChild(emptyI);
+          if (snap.running && $("ollamaImportDetails")) {
+            $("ollamaImportDetails").open = true;
+          }
         } else {
           models.forEach(function (m) {
             var row = document.createElement("div");
@@ -327,20 +402,83 @@
       }
     }
 
+    async function handleDroppedOrPickedBrowserFile(file) {
+      if (!file || busy) return;
+      var fname = String(file.name || "");
+      if (!/\.gguf$/i.test(fname)) {
+        setBanner("File yang dipilih harus berekstensi .gguf (terpilih: " + (fname || "tidak diketahui") + ").", "warn");
+        return;
+      }
+      var sizeGb = file.size ? (file.size / (1024 * 1024 * 1024)).toFixed(2) : "";
+      setBusy(true, "Mencocokkan file '" + fname + "' di disk lokal...");
+      try {
+        var res = await API.resolveLocalGguf({
+          filename: fname,
+          size_bytes: file.size || 0
+        });
+        if (res && res.resolved && res.path) {
+          setSelectedGguf({
+            mode: "path",
+            path: res.path,
+            name: fname,
+            sizeGb: res.size_gb || sizeGb,
+            suggestedName: res.suggested_name || suggestAliasFromFilename(fname),
+            file: null
+          });
+          setBanner("Lokasi file lokal terdeteksi: " + res.path, "info");
+        } else {
+          setSelectedGguf({
+            mode: "upload",
+            path: "",
+            name: fname,
+            sizeGb: (res && res.size_gb) || sizeGb,
+            suggestedName: (res && res.suggested_name) || suggestAliasFromFilename(fname),
+            file: file
+          });
+          setBanner("File '" + fname + "' siap diimpor ke Ollama via unggah streaming lokal.", "info");
+        }
+      } catch (_err) {
+        setSelectedGguf({
+          mode: "upload",
+          path: "",
+          name: fname,
+          sizeGb: sizeGb,
+          suggestedName: suggestAliasFromFilename(fname),
+          file: file
+        });
+        setBanner("File '" + fname + "' siap diimpor ke Ollama.", "info");
+      } finally {
+        setBusy(false);
+      }
+    }
+
     async function handlePickGguf() {
       if (busy) return;
-      setBusy(true, "Membuka dialog pilih file .gguf Windows (cek taskbar bila tidak langsung muncul di depan)...");
+      setBusy(true, "Membuka jendela pilih file .gguf...");
       try {
         var res = await API.pickLocalGguf();
         if (res && res.picked && res.path) {
-          if ($("ollamaImportPath")) $("ollamaImportPath").value = res.path;
-          if ($("ollamaImportName") && res.suggested_name) $("ollamaImportName").value = res.suggested_name;
+          setSelectedGguf({
+            mode: "path",
+            path: res.path,
+            name: res.filename || res.path.split(/[\\/]/).pop() || "model.gguf",
+            sizeGb: res.size_gb || "",
+            suggestedName: res.suggested_name || suggestAliasFromFilename(res.path),
+            file: null
+          });
           setBanner("File terpilih: " + res.path, "info");
+        } else if (res && res.use_browser_picker && $("ollamaGgufFileInput")) {
+          setBanner("", "info");
+          $("ollamaGgufFileInput").click();
         } else {
           setBanner((res && res.message) || "Pemilihan file dibatalkan.", "warn");
         }
       } catch (err) {
-        setBanner("Dialog pilih file gagal: " + err.message, "danger");
+        if ($("ollamaGgufFileInput")) {
+          $("ollamaGgufFileInput").click();
+        } else {
+          setBanner("Dialog pilih file gagal: " + err.message, "danger");
+        }
       } finally {
         setBusy(false);
       }
@@ -353,19 +491,45 @@
       var ctxVal = parseInt(($("ollamaImportCtx") && $("ollamaImportCtx").value) || "4096", 10) || 4096;
       var ngpuVal = parseInt(($("ollamaImportNumGpu") && $("ollamaImportNumGpu").value) || "-1", 10);
       if (isNaN(ngpuVal)) ngpuVal = -1;
-      if (!pathVal) {
-        setBanner("Pilih atau tempel path lengkap file .gguf terlebih dahulu.", "warn");
+      var tempVal = parseFloat(($("cfgTemp") && $("cfgTemp").value) || "0.7") || 0.7;
+
+      var isUploadMode = selectedGguf && selectedGguf.mode === "upload" && selectedGguf.file;
+      if (!isUploadMode && !pathVal) {
+        setBanner("Tarik dan lepas file .gguf atau klik 'Buka Jendela Pilih File .gguf' terlebih dahulu.", "warn");
         return;
       }
+
       setBusy(true, "Mengimpor file .gguf ke Ollama (bisa memakan 10-60 detik untuk model besar)...");
+      setProgress(true, isUploadMode ? 5 : 40, isUploadMode ? "Mengunggah file .gguf ke server lokal (0%)..." : "Mendaftarkan model ke Ollama...");
       try {
-        var snap = await API.importLocalGguf({
-          gguf_path: pathVal,
-          model_name: nameVal,
-          num_ctx: ctxVal,
-          temperature: parseFloat(($("cfgTemp") && $("cfgTemp").value) || "0.7") || 0.7,
-          num_gpu: ngpuVal
-        });
+        var snap;
+        if (isUploadMode) {
+          snap = await API.importLocalGgufUpload(
+            selectedGguf.file,
+            {
+              model_name: nameVal,
+              num_ctx: ctxVal,
+              temperature: tempVal,
+              num_gpu: ngpuVal
+            },
+            function (pct) {
+              if (pct >= 100) {
+                setProgress(true, 100, "Unggah selesai (100%). Ollama sedang memproses model...");
+              } else {
+                setProgress(true, pct, "Mengunggah file .gguf ke server lokal (" + pct + "%)...");
+              }
+            }
+          );
+        } else {
+          snap = await API.importLocalGguf({
+            gguf_path: pathVal,
+            model_name: nameVal,
+            num_ctx: ctxVal,
+            temperature: tempVal,
+            num_gpu: ngpuVal
+          });
+          setProgress(true, 100, "Impor GGUF selesai.");
+        }
         renderStatus(snap);
         if (snap.imported_model) {
           onSelectModel(snap.imported_model);
@@ -375,6 +539,7 @@
       } catch (err) {
         setBanner("Impor GGUF gagal: " + err.message, "danger");
       } finally {
+        setProgress(false, 0, "");
         setBusy(false);
       }
     }
@@ -427,9 +592,77 @@
       if ($("btnOllamaRefresh")) $("btnOllamaRefresh").addEventListener("click", function () { refreshStatus(false); });
       if ($("btnOllamaRestart")) $("btnOllamaRestart").addEventListener("click", function () { handleServiceAction("restart"); });
       if ($("btnOllamaStop")) $("btnOllamaStop").addEventListener("click", function () { handleServiceAction("stop"); });
-      if ($("btnOllamaPickGguf")) $("btnOllamaPickGguf").addEventListener("click", handlePickGguf);
+      if ($("btnOllamaPickGguf")) {
+        $("btnOllamaPickGguf").addEventListener("click", function (ev) {
+          ev.stopPropagation();
+          handlePickGguf();
+        });
+      }
+      if ($("btnOllamaClearGguf")) $("btnOllamaClearGguf").addEventListener("click", clearSelectedGguf);
       if ($("btnOllamaImportGguf")) $("btnOllamaImportGguf").addEventListener("click", handleImportGguf);
       if ($("btnOllamaModifyModel")) $("btnOllamaModifyModel").addEventListener("click", handleModifyModel);
+
+      var fileInput = $("ollamaGgufFileInput");
+      if (fileInput) {
+        fileInput.addEventListener("change", function () {
+          var f = fileInput.files && fileInput.files[0];
+          if (f) handleDroppedOrPickedBrowserFile(f);
+        });
+      }
+
+      var dropzone = $("ollamaGgufDropzone");
+      if (dropzone) {
+        dropzone.addEventListener("click", function (ev) {
+          if (ev.target && ev.target.closest && ev.target.closest("#btnOllamaPickGguf")) return;
+          handlePickGguf();
+        });
+        dropzone.addEventListener("keydown", function (ev) {
+          if (ev.key === "Enter" || ev.key === " ") {
+            ev.preventDefault();
+            handlePickGguf();
+          }
+        });
+        ["dragenter", "dragover"].forEach(function (evName) {
+          dropzone.addEventListener(evName, function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            if (!busy) dropzone.classList.add("is-dragover");
+          });
+        });
+        ["dragleave", "dragend"].forEach(function (evName) {
+          dropzone.addEventListener(evName, function (ev) {
+            ev.preventDefault();
+            ev.stopPropagation();
+            dropzone.classList.remove("is-dragover");
+          });
+        });
+        dropzone.addEventListener("drop", function (ev) {
+          ev.preventDefault();
+          ev.stopPropagation();
+          dropzone.classList.remove("is-dragover");
+          var files = ev.dataTransfer && ev.dataTransfer.files;
+          if (files && files.length > 0) {
+            handleDroppedOrPickedBrowserFile(files[0]);
+          }
+        });
+      }
+
+      var modalModel = $("modalModel");
+      if (modalModel) {
+        modalModel.addEventListener("dragover", function (ev) {
+          if (ev.dataTransfer && ev.dataTransfer.types && Array.prototype.indexOf.call(ev.dataTransfer.types, "Files") !== -1) {
+            ev.preventDefault();
+          }
+        });
+        modalModel.addEventListener("drop", function (ev) {
+          if (ev.target && ev.target.closest && ev.target.closest("#ollamaGgufDropzone")) return;
+          if (ev.dataTransfer && ev.dataTransfer.files && ev.dataTransfer.files.length > 0) {
+            ev.preventDefault();
+            if ($("ollamaImportDetails")) $("ollamaImportDetails").open = true;
+            handleDroppedOrPickedBrowserFile(ev.dataTransfer.files[0]);
+          }
+        });
+      }
     }
 
     wireEvents();

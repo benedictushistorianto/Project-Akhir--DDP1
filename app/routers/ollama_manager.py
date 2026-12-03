@@ -28,7 +28,7 @@ import sys
 import tempfile
 from typing import Any, Literal
 
-from fastapi import APIRouter, HTTPException
+from fastapi import APIRouter, HTTPException, Query, Request
 from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 try:
@@ -153,6 +153,28 @@ class OllamaImportGGUFRequest(BaseModel):
         return (v or "").strip()[:1500]
 
 
+class OllamaResolveGGUFRequest(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    filename: str
+    size_bytes: int = 0
+
+    @field_validator("filename")
+    @classmethod
+    def clean_filename(cls, v: str) -> str:
+        cleaned = (v or "").strip().strip('"').strip("'")
+        if not cleaned or Path(cleaned).name != cleaned or "/" in cleaned or "\\" in cleaned:
+            raise ValueError("Nama file tidak valid.")
+        if not cleaned.lower().endswith(".gguf"):
+            raise ValueError("Berkas wajib berekstensi .gguf.")
+        return cleaned
+
+    @field_validator("size_bytes")
+    @classmethod
+    def non_negative_size(cls, v: int) -> int:
+        return max(0, int(v))
+
+
 class OllamaModifyModelRequest(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
@@ -227,38 +249,123 @@ def _build_modelfile_text(
     return "\n".join(lines) + "\n"
 
 
+def _find_nvidia_smi() -> str | None:
+    found = shutil.which("nvidia-smi")
+    if found:
+        return found
+    if sys.platform == "win32":
+        for candidate in (
+            r"C:\Windows\System32\nvidia-smi.exe",
+            r"C:\Program Files\NVIDIA Corporation\NVSMI\nvidia-smi.exe",
+        ):
+            if os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+def _find_ollama_bin() -> str | None:
+    found = shutil.which("ollama")
+    if found:
+        return found
+    if sys.platform == "win32":
+        local_app = os.environ.get("LOCALAPPDATA", "")
+        candidates = [
+            os.path.join(local_app, "Programs", "Ollama", "ollama.exe") if local_app else "",
+            r"C:\Program Files\Ollama\ollama.exe",
+        ]
+        for candidate in candidates:
+            if candidate and os.path.isfile(candidate):
+                return candidate
+    return None
+
+
+async def _run_subprocess_sync(
+    args: list[str],
+    *,
+    timeout: float,
+    env: dict[str, str] | None = None,
+    hide_window: bool = True,
+) -> tuple[int, str, str]:
+    """Jalankan subprocess aman di thread terpisah agar kompatibel dengan SelectorEventLoop Windows."""
+
+    def _runner() -> tuple[int, str, str]:
+        kwargs: dict[str, Any] = {
+            "capture_output": True,
+            "text": True,
+            "encoding": "utf-8",
+            "errors": "replace",
+            "timeout": timeout,
+        }
+        if env is not None:
+            kwargs["env"] = env
+        if sys.platform == "win32" and hide_window:
+            kwargs["creationflags"] = getattr(subprocess, "CREATE_NO_WINDOW", 0)
+        res = subprocess.run(args, **kwargs)
+        return int(res.returncode), res.stdout or "", res.stderr or ""
+
+    return await asyncio.to_thread(_runner)
+
+
+def _parse_optional_int(raw: str) -> int | None:
+    cleaned = (raw or "").strip()
+    if not cleaned or cleaned.upper() in ("[N/A]", "N/A", "NAN", "[NOT SUPPORTED]"):
+        return None
+    try:
+        return int(round(float(cleaned)))
+    except ValueError:
+        return None
+
+
 async def _query_nvidia_gpu() -> dict[str, Any] | None:
     """Baca penggunaan VRAM GPU NVIDIA secara ringan (read-only) jika nvidia-smi tersedia."""
-    smi = shutil.which("nvidia-smi")
+    smi = _find_nvidia_smi()
     if not smi:
         return None
     try:
-        proc = await asyncio.create_subprocess_exec(
-            smi,
-            "--query-gpu=name,memory.used,memory.total,memory.free",
-            "--format=csv,noheader,nounits",
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.DEVNULL,
+        rc, stdout, _ = await _run_subprocess_sync(
+            [
+                smi,
+                "--query-gpu=name,memory.used,memory.total,memory.free,utilization.gpu,temperature.gpu",
+                "--format=csv,noheader,nounits",
+            ],
+            timeout=4.0,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=2.5)
-        if proc.returncode != 0:
+        if rc != 0:
             return None
-        line = stdout.decode("utf-8", errors="replace").strip().splitlines()[0]
-        parts = [p.strip() for p in line.split(",")]
-        if len(parts) < 4:
-            return None
-        return {
-            "name": parts[0],
-            "used_mb": int(float(parts[1])),
-            "total_mb": int(float(parts[2])),
-            "free_mb": int(float(parts[3])),
-        }
+        best_gpu: dict[str, Any] | None = None
+        for raw_line in stdout.splitlines():
+            line = raw_line.strip()
+            if not line:
+                continue
+            parts = [p.strip() for p in line.split(",")]
+            if len(parts) < 4:
+                continue
+            used_mb = _parse_optional_int(parts[1])
+            total_mb = _parse_optional_int(parts[2])
+            free_mb = _parse_optional_int(parts[3])
+            if total_mb is None or total_mb <= 0:
+                continue
+            used_val = used_mb if used_mb is not None else 0
+            free_val = free_mb if free_mb is not None else max(0, total_mb - used_val)
+            util_pct = _parse_optional_int(parts[4]) if len(parts) >= 5 else None
+            temp_c = _parse_optional_int(parts[5]) if len(parts) >= 6 else None
+            candidate: dict[str, Any] = {
+                "name": parts[0],
+                "used_mb": used_val,
+                "total_mb": total_mb,
+                "free_mb": free_val,
+                "util_pct": util_pct,
+                "temp_c": temp_c,
+            }
+            if best_gpu is None or candidate["total_mb"] > best_gpu["total_mb"]:
+                best_gpu = candidate
+        return best_gpu
     except Exception:
         return None
 
 
 async def _fetch_ollama_status_snapshot() -> dict[str, Any]:
-    ollama_bin = shutil.which("ollama")
+    ollama_bin = _find_ollama_bin()
     gpu_info = await _query_nvidia_gpu()
     installed = bool(ollama_bin)
     running = False
@@ -322,7 +429,7 @@ async def _fetch_ollama_status_snapshot() -> dict[str, Any]:
 
 
 async def _run_ollama_create(model_name: str, modelfile_text: str) -> tuple[bool, str]:
-    ollama_bin = shutil.which("ollama")
+    ollama_bin = _find_ollama_bin()
     if not ollama_bin:
         raise HTTPException(status_code=503, detail="CLI 'ollama' tidak ditemukan di PATH Windows.")
 
@@ -338,18 +445,16 @@ async def _run_ollama_create(model_name: str, modelfile_text: str) -> tuple[bool
             tf.write(modelfile_text)
             tmp_path = tf.name
 
-        proc = await asyncio.create_subprocess_exec(
-            ollama_bin,
-            "create",
-            model_name,
-            "-f",
-            tmp_path,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        rc, stdout_txt, stderr_txt = await _run_subprocess_sync(
+            [ollama_bin, "create", model_name, "-f", tmp_path],
+            timeout=300.0,
         )
-        stdout, stderr = await asyncio.wait_for(proc.communicate(), timeout=300.0)
-        out_txt = (stdout.decode("utf-8", errors="replace") + "\n" + stderr.decode("utf-8", errors="replace")).strip()
-        return proc.returncode == 0, out_txt[-600:]
+        out_txt = (stdout_txt + "\n" + stderr_txt).strip()
+        return rc == 0, out_txt[-600:]
+    except subprocess.TimeoutExpired:
+        return False, "Proses 'ollama create' melebihi batas waktu 300 detik."
+    except OSError as exc:
+        return False, f"Gagal menjalankan CLI ollama ({type(exc).__name__}: {exc})."
     finally:
         if tmp_path and os.path.exists(tmp_path):
             try:
@@ -367,7 +472,7 @@ async def get_ollama_status() -> dict[str, Any]:
 @router.post("/service")
 async def control_ollama_service(req: OllamaServiceRequest) -> dict[str, Any]:
     """Start / Restart / Stop layanan Ollama lokal dengan flag Flash Attention + KV Cache."""
-    ollama_bin = shutil.which("ollama")
+    ollama_bin = _find_ollama_bin()
     if not ollama_bin:
         raise HTTPException(status_code=503, detail="CLI 'ollama' belum terpasang di komputer ini.")
 
@@ -375,15 +480,10 @@ async def control_ollama_service(req: OllamaServiceRequest) -> dict[str, Any]:
         if sys.platform == "win32":
             for img in ("ollama.exe", "ollama app.exe"):
                 try:
-                    proc = await asyncio.create_subprocess_exec(
-                        "taskkill",
-                        "/F",
-                        "/IM",
-                        img,
-                        stdout=asyncio.subprocess.DEVNULL,
-                        stderr=asyncio.subprocess.DEVNULL,
+                    await _run_subprocess_sync(
+                        ["taskkill", "/F", "/IM", img],
+                        timeout=4.0,
                     )
-                    await asyncio.wait_for(proc.communicate(), timeout=4.0)
                 except Exception:
                     pass
         await asyncio.sleep(1.0)
@@ -522,62 +622,179 @@ async def delete_ollama_model(model_name: str) -> dict[str, Any]:
     return snap
 
 
+_SKIP_SCAN_DIRS = {".git", ".venv", "node_modules", "__pycache__", "$recycle.bin", "system volume information"}
+
+
+def _candidate_gguf_roots() -> list[Path]:
+    roots: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(p: Path | str | None) -> None:
+        if not p:
+            return
+        try:
+            cand = Path(p).expanduser()
+            key = os.path.normcase(str(cand))
+            if key not in seen and cand.is_dir():
+                seen.add(key)
+                roots.append(cand)
+        except OSError:
+            pass
+
+    _add(os.environ.get("OLLAMA_MODELS"))
+    if sys.platform == "win32":
+        for drive in ("D", "C", "E", "F"):
+            for sub in ("AI models\\models", "AI models", "models", "LLM", "Ollama"):
+                _add(f"{drive}:\\{sub}")
+    home = Path.home()
+    for sub in (
+        "Downloads",
+        "Documents",
+        "Desktop",
+        ".lmstudio/models",
+        ".cache/lm-studio/models",
+        ".cache/huggingface",
+    ):
+        _add(home / sub)
+    return roots
+
+
+def _search_local_gguf_sync(
+    filename: str,
+    size_bytes: int = 0,
+    extra_roots: list[Path] | None = None,
+    max_depth: int = 5,
+) -> Path | None:
+    target_lower = filename.lower()
+    roots = list(extra_roots) if extra_roots is not None else _candidate_gguf_roots()
+    fallback_match: Path | None = None
+
+    def _walk(directory: Path, depth: int) -> Path | None:
+        nonlocal fallback_match
+        if depth > max_depth:
+            return None
+        try:
+            with os.scandir(directory) as entries:
+                subdirs: list[Path] = []
+                for entry in entries:
+                    try:
+                        if entry.is_file(follow_symlinks=False):
+                            if entry.name.lower() == target_lower:
+                                p = Path(entry.path)
+                                if size_bytes > 0:
+                                    if entry.stat(follow_symlinks=False).st_size == size_bytes:
+                                        return p
+                                    if fallback_match is None:
+                                        fallback_match = p
+                                else:
+                                    return p
+                        elif entry.is_dir(follow_symlinks=False):
+                            if entry.name.lower() not in _SKIP_SCAN_DIRS:
+                                subdirs.append(Path(entry.path))
+                    except OSError:
+                        continue
+                for sub in subdirs:
+                    found = _walk(sub, depth + 1)
+                    if found is not None:
+                        return found
+        except OSError:
+            return None
+        return None
+
+    for root in roots:
+        matched = _walk(root, 0)
+        if matched is not None:
+            return matched
+    return fallback_match
+
+
 @router.post("/pick-gguf")
 async def pick_local_gguf_file() -> dict[str, Any]:
     """Buka dialog pilih file .gguf bawaan Windows (tanpa perlu ketik path manual)."""
     if sys.platform != "win32":
         return {
             "picked": False,
+            "use_browser_picker": True,
             "path": "",
             "suggested_name": "",
-            "message": "Dialog file native hanya tersedia di Windows; tempel path file .gguf secara manual.",
+            "message": "Membuka pemilih file browser...",
         }
 
     init_dir = r"D:\AI models\models" if os.path.isdir(r"D:\AI models\models") else str(Path.home())
+    ps_init_dir = init_dir.replace("'", "''")
     ps_script = (
+        "[Console]::OutputEncoding = [System.Text.Encoding]::UTF8; "
         "Add-Type -AssemblyName System.Windows.Forms; "
-        "$f = New-Object System.Windows.Forms.Form; $f.TopMost = $true; "
+        "$owner = New-Object System.Windows.Forms.Form; "
+        "$owner.TopMost = $true; $owner.Opacity = 0; $owner.ShowInTaskbar = $false; "
+        "$owner.StartPosition = 'CenterScreen'; $owner.Width = 1; $owner.Height = 1; "
+        "$owner.Show(); $owner.Activate(); "
         "$d = New-Object System.Windows.Forms.OpenFileDialog; "
-        f"$d.InitialDirectory = '{init_dir}'; "
+        f"$d.InitialDirectory = '{ps_init_dir}'; "
         "$d.Filter = 'Model GGUF (*.gguf)|*.gguf|Semua File (*.*)|*.*'; "
         "$d.Title = 'Pilih File Model .gguf Lokal untuk Ollama'; "
-        "if ($d.ShowDialog($f) -eq 'OK') { Write-Output $d.FileName }; "
-        "$f.Dispose()"
+        "if ($d.ShowDialog($owner) -eq 'OK') { Write-Output $d.FileName }; "
+        "$owner.Dispose()"
     )
     try:
-        proc = await asyncio.create_subprocess_exec(
-            "powershell",
-            "-NoProfile",
-            "-STA",
-            "-Command",
-            ps_script,
-            stdout=asyncio.subprocess.PIPE,
-            stderr=asyncio.subprocess.PIPE,
+        _, stdout_txt, _ = await _run_subprocess_sync(
+            ["powershell", "-NoProfile", "-STA", "-Command", ps_script],
+            timeout=120.0,
+            hide_window=True,
         )
-        stdout, _ = await asyncio.wait_for(proc.communicate(), timeout=120.0)
-        picked_path = stdout.decode("utf-8", errors="replace").strip()
+        picked_path = stdout_txt.strip()
         if not picked_path:
             return {"picked": False, "path": "", "suggested_name": "", "message": "Pemilihan file dibatalkan."}
+        p = Path(picked_path)
+        size_gb = round(p.stat().st_size / (1024 ** 3), 2) if p.is_file() else 0.0
         return {
             "picked": True,
             "path": picked_path,
+            "filename": p.name,
+            "size_gb": size_gb,
             "suggested_name": suggest_ollama_name(picked_path),
             "message": "File .gguf berhasil dipilih.",
         }
     except Exception as exc:
         return {
             "picked": False,
+            "use_browser_picker": True,
             "path": "",
             "suggested_name": "",
-            "message": f"Gagal membuka dialog file ({type(exc).__name__}); tempel path manual.",
+            "message": f"Dialog Windows gagal ({type(exc).__name__}); memakai pemilih file browser.",
         }
+
+
+@router.post("/resolve-gguf")
+async def resolve_local_gguf(req: OllamaResolveGGUFRequest) -> dict[str, Any]:
+    """Cari lokasi asli file .gguf di disk lokal agar drag-and-drop tidak perlu upload ulang."""
+    found = await asyncio.to_thread(_search_local_gguf_sync, req.filename, req.size_bytes)
+    if found is None:
+        return {
+            "resolved": False,
+            "path": "",
+            "suggested_name": suggest_ollama_name(req.filename),
+            "size_gb": round(req.size_bytes / (1024 ** 3), 2) if req.size_bytes > 0 else 0.0,
+            "message": "File tidak ditemukan di folder model standar; siap diimpor langsung via upload.",
+        }
+    try:
+        size_gb = round(found.stat().st_size / (1024 ** 3), 2)
+    except OSError:
+        size_gb = round(req.size_bytes / (1024 ** 3), 2) if req.size_bytes > 0 else 0.0
+    return {
+        "resolved": True,
+        "path": str(found),
+        "suggested_name": suggest_ollama_name(str(found)),
+        "size_gb": size_gb,
+        "message": f"Lokasi file lokal terdeteksi: {found}",
+    }
 
 
 @router.post("/import-gguf")
 async def import_local_gguf(req: OllamaImportGGUFRequest) -> dict[str, Any]:
     """Impor file .gguf lokal dari disk ke Ollama menggunakan Modelfile sementara."""
     if not req.gguf_path:
-        raise HTTPException(status_code=422, detail="Path file .gguf tidak boleh kosong.")
+        raise HTTPException(status_code=422, detail="Pilih file .gguf terlebih dahulu.")
     p = Path(req.gguf_path)
     if not p.is_file():
         raise HTTPException(status_code=404, detail=f"File .gguf tidak ditemukan: {req.gguf_path}")
@@ -613,6 +830,73 @@ async def import_local_gguf(req: OllamaImportGGUFRequest) -> dict[str, Any]:
     snap["imported_model"] = target_alias
     snap["message"] = f"Berhasil mengimpor '{target_alias}' dari {p.name}."
     return snap
+
+
+@router.post("/import-gguf-upload")
+async def import_uploaded_gguf(
+    request: Request,
+    filename: str = Query(..., min_length=6),
+    model_name: str = Query(default=""),
+    num_ctx: int = Query(default=4096, ge=2048, le=131072),
+    temperature: float = Query(default=0.7, ge=0.0, le=1.5),
+    num_gpu: int = Query(default=-1, ge=-1, le=999),
+) -> dict[str, Any]:
+    """Fallback streaming upload file .gguf (jika path disk lokal tidak terdeteksi) lalu impor ke Ollama."""
+    clean_filename = Path((filename or "").strip()).name
+    if not clean_filename or not clean_filename.lower().endswith(".gguf"):
+        raise HTTPException(status_code=422, detail="Berkas yang diunggah wajib berekstensi .gguf.")
+
+    target_alias = model_name.strip() or suggest_ollama_name(clean_filename)
+    try:
+        target_alias = _validate_model_name(target_alias)
+    except ValueError as exc:
+        raise HTTPException(status_code=422, detail=str(exc))
+
+    snap_before = await _fetch_ollama_status_snapshot()
+    if not snap_before["running"]:
+        raise HTTPException(
+            status_code=503,
+            detail="Layanan Ollama belum aktif. Klik 'Nyalakan / Restart Ollama' terlebih dahulu.",
+        )
+
+    tmp_gguf = ""
+    total_written = 0
+    try:
+        with tempfile.NamedTemporaryFile(
+            mode="wb",
+            suffix=".gguf",
+            prefix="whenyhh_upload_",
+            delete=False,
+        ) as tf:
+            tmp_gguf = tf.name
+            async for chunk in request.stream():
+                if chunk:
+                    tf.write(chunk)
+                    total_written += len(chunk)
+
+        if total_written == 0:
+            raise HTTPException(status_code=422, detail="Berkas .gguf yang diunggah kosong.")
+
+        modelfile_txt = _build_modelfile_text(
+            from_ref=str(Path(tmp_gguf).resolve()),
+            num_ctx=num_ctx,
+            temperature=temperature,
+            num_gpu=num_gpu,
+        )
+        ok, log_out = await _run_ollama_create(target_alias, modelfile_txt)
+        if not ok:
+            raise HTTPException(status_code=500, detail=f"Gagal mengimpor GGUF ke Ollama: {log_out[:240]}")
+
+        snap = await _fetch_ollama_status_snapshot()
+        snap["imported_model"] = target_alias
+        snap["message"] = f"Berhasil mengimpor '{target_alias}' dari unggahan {clean_filename}."
+        return snap
+    finally:
+        if tmp_gguf and os.path.exists(tmp_gguf):
+            try:
+                os.remove(tmp_gguf)
+            except OSError:
+                pass
 
 
 @router.post("/modify-model")

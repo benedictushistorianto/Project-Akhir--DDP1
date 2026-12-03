@@ -475,8 +475,58 @@
     pickLocalGguf: function () {
       return requestJson("/api/ollama/pick-gguf", { method: "POST", timeoutMs: 125000 });
     },
+    resolveLocalGguf: function (payload) {
+      return requestJson("/api/ollama/resolve-gguf", { method: "POST", body: payload, timeoutMs: 15000 });
+    },
     importLocalGguf: function (payload) {
       return requestJson("/api/ollama/import-gguf", { method: "POST", body: payload, timeoutMs: 310000 });
+    },
+    importLocalGgufUpload: function (file, opts, onProgress) {
+      return new Promise(function (resolve, reject) {
+        var params = new URLSearchParams({
+          filename: (file && file.name) || "model.gguf",
+          model_name: (opts && opts.model_name) || "",
+          num_ctx: String((opts && opts.num_ctx) || 4096),
+          temperature: String((opts && opts.temperature !== undefined) ? opts.temperature : 0.7),
+          num_gpu: String((opts && opts.num_gpu !== undefined) ? opts.num_gpu : -1)
+        });
+        var xhr = new XMLHttpRequest();
+        xhr.open("POST", "/api/ollama/import-gguf-upload?" + params.toString(), true);
+        xhr.timeout = 600000;
+        xhr.setRequestHeader("Content-Type", "application/octet-stream");
+        if (typeof onProgress === "function") {
+          xhr.upload.onprogress = function (ev) {
+            if (ev && ev.lengthComputable && ev.total > 0) {
+              var pct = Math.min(100, Math.round((ev.loaded / ev.total) * 100));
+              onProgress(pct, ev.loaded, ev.total);
+            }
+          };
+        }
+        xhr.onload = function () {
+          var txt = xhr.responseText || "";
+          var parsed = null;
+          try {
+            parsed = txt ? JSON.parse(txt) : null;
+          } catch (_e) {
+            parsed = null;
+          }
+          if (xhr.status >= 200 && xhr.status < 300) {
+            resolve(parsed || {});
+            return;
+          }
+          var msg = (parsed && parsed.detail)
+            ? (typeof parsed.detail === "string" ? parsed.detail : JSON.stringify(parsed.detail))
+            : ("HTTP " + xhr.status);
+          reject(new Error(msg));
+        };
+        xhr.onerror = function () {
+          reject(new Error("Koneksi terputus saat mengunggah file .gguf ke server lokal."));
+        };
+        xhr.ontimeout = function () {
+          reject(new Error("Waktu unggah & impor .gguf habis (timeout)."));
+        };
+        xhr.send(file);
+      });
     },
     modifyOllamaModel: function (payload) {
       return requestJson("/api/ollama/modify-model", { method: "POST", body: payload, timeoutMs: 310000 });

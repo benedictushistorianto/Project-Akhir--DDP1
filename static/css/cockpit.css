@@ -5163,6 +5163,106 @@ html.light .theme-mode-switch .theme-thumb {
   border-radius: var(--radius-sm);
   padding: 6px 10px;
 }
+.ollama-gpu-bar.is-gpu-ok {
+  border-color: rgba(31, 157, 139, 0.45);
+  color: var(--fg);
+}
+.ollama-dropzone {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  text-align: center;
+  padding: 16px 14px;
+  border: 1px dashed var(--line-strong, var(--line));
+  border-radius: var(--radius-md);
+  background: var(--bg-soft, var(--bg));
+  cursor: pointer;
+  transition: border-color 0.15s ease, background-color 0.15s ease;
+}
+.ollama-dropzone:hover,
+.ollama-dropzone:focus-visible {
+  border-color: var(--accent-primary);
+  outline: none;
+}
+.ollama-dropzone.is-dragover {
+  border-color: var(--flt);
+  background: rgba(255, 91, 31, 0.08);
+}
+.ollama-dropzone.has-selection {
+  border-style: solid;
+  border-color: rgba(31, 157, 139, 0.45);
+}
+.ollama-dropzone-icon {
+  color: var(--flt);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.ollama-dropzone-title {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+}
+.ollama-dropzone-sub {
+  font-size: 11px;
+  color: var(--com);
+  margin-bottom: 4px;
+}
+.ollama-selected-file {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 8px 10px;
+  border-radius: var(--radius-sm);
+  border: 1px solid rgba(31, 157, 139, 0.45);
+  background: rgba(31, 157, 139, 0.08);
+}
+.ollama-selected-file-info {
+  min-width: 0;
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.ollama-selected-file-name {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--fg);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ollama-selected-file-meta {
+  font-size: 10px;
+  color: var(--com);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.ollama-progress-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.ollama-progress-track {
+  width: 100%;
+  height: 6px;
+  border-radius: var(--radius-pill);
+  background: var(--bg-soft, var(--line));
+  overflow: hidden;
+}
+.ollama-progress-fill {
+  height: 100%;
+  background: var(--flt);
+  transition: width 0.15s ease;
+}
+.ollama-progress-label {
+  font-size: 10px;
+  color: var(--com);
+}
 .ollama-subblock {
   display: flex;
   flex-direction: column;

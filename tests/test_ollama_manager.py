@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
+import asyncio
 from pathlib import Path
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -123,6 +125,106 @@ class TestOllamaManager(unittest.TestCase):
         called_modelfile = mock_create.call_args[0][1]
         self.assertIn("FROM qwen35-9b:latest", called_modelfile)
         self.assertIn("PARAMETER num_gpu 30", called_modelfile)
+
+    def test_05_query_nvidia_gpu_works_under_windows_selector_event_loop(self) -> None:
+        fake_cp = subprocess.CompletedProcess(
+            args=["nvidia-smi"],
+            returncode=0,
+            stdout=(
+                "Intel UHD Graphics, 100, 1024, 924, [N/A], [N/A]\n"
+                "NVIDIA GeForce RTX 5060 Laptop GPU, 512, 8151, 7639, 12, 46\n"
+            ),
+            stderr="",
+        )
+
+        async def _run_in_selector() -> dict | None:
+            with (
+                patch.object(om, "_find_nvidia_smi", return_value="nvidia-smi"),
+                patch.object(om.subprocess, "run", return_value=fake_cp),
+            ):
+                return await om._query_nvidia_gpu()
+
+        loop = asyncio.SelectorEventLoop()
+        try:
+            gpu = loop.run_until_complete(_run_in_selector())
+        finally:
+            loop.close()
+
+        self.assertIsNotNone(gpu)
+        self.assertEqual(gpu["name"], "NVIDIA GeForce RTX 5060 Laptop GPU")
+        self.assertEqual(gpu["total_mb"], 8151)
+        self.assertEqual(gpu["used_mb"], 512)
+        self.assertEqual(gpu["free_mb"], 7639)
+        self.assertEqual(gpu["util_pct"], 12)
+        self.assertEqual(gpu["temp_c"], 46)
+
+    def test_06_resolve_gguf_finds_matching_file_and_rejects_traversal(self) -> None:
+        r_bad_path = self.client.post(
+            "/api/ollama/resolve-gguf",
+            json={"filename": "../secret.gguf", "size_bytes": 4},
+        )
+        self.assertEqual(r_bad_path.status_code, 422)
+
+        r_bad_ext = self.client.post(
+            "/api/ollama/resolve-gguf",
+            json={"filename": "readme.txt", "size_bytes": 4},
+        )
+        self.assertEqual(r_bad_ext.status_code, 422)
+
+        with tempfile.TemporaryDirectory() as tmpdir:
+            nested = Path(tmpdir) / "gweh"
+            nested.mkdir(parents=True, exist_ok=True)
+            model_file = nested / "Qwen3.5-9B-Test.gguf"
+            payload_bytes = b"GGUF_TEST_PAYLOAD"
+            model_file.write_bytes(payload_bytes)
+
+            with patch.object(om, "_candidate_gguf_roots", return_value=[Path(tmpdir)]):
+                r_ok = self.client.post(
+                    "/api/ollama/resolve-gguf",
+                    json={"filename": "qwen3.5-9b-test.gguf", "size_bytes": len(payload_bytes)},
+                )
+            self.assertEqual(r_ok.status_code, 200)
+            body = r_ok.json()
+            self.assertTrue(body["resolved"])
+            self.assertEqual(Path(body["path"]).resolve(), model_file.resolve())
+            self.assertEqual(body["suggested_name"], "qwen3.5-9b-test")
+
+    def test_07_import_gguf_upload_streams_and_cleans_temp_file(self) -> None:
+        captured_temp_paths: list[Path] = []
+
+        async def _fake_create(model_name: str, modelfile_text: str) -> tuple[bool, str]:
+            for line in modelfile_text.splitlines():
+                if line.startswith("FROM "):
+                    raw_path = line[5:].strip().strip('"')
+                    p = Path(raw_path)
+                    captured_temp_paths.append(p)
+                    self.assertTrue(p.is_file(), "Temp GGUF file harus ada saat ollama create berjalan.")
+                    self.assertEqual(p.read_bytes(), b"GGUF_BINARY_STREAM")
+            return True, "success"
+
+        fake_snap = {
+            "installed": True,
+            "running": True,
+            "base_url": "http://127.0.0.1:11434/v1",
+            "gpu": None,
+            "models": [{"name": "dropped-qwen", "size_gb": 0.01, "quantization": "Q4_K_M", "parameter_size": "9B", "modified_at": ""}],
+            "running_models": [],
+        }
+
+        with (
+            patch.object(om, "_fetch_ollama_status_snapshot", new=AsyncMock(return_value=fake_snap)),
+            patch.object(om, "_run_ollama_create", side_effect=_fake_create),
+        ):
+            r_up = self.client.post(
+                "/api/ollama/import-gguf-upload?filename=Dropped-Qwen.gguf&model_name=dropped-qwen&num_ctx=4096&num_gpu=32",
+                content=b"GGUF_BINARY_STREAM",
+                headers={"Content-Type": "application/octet-stream"},
+            )
+
+        self.assertEqual(r_up.status_code, 200)
+        self.assertEqual(r_up.json()["imported_model"], "dropped-qwen")
+        self.assertEqual(len(captured_temp_paths), 1)
+        self.assertFalse(captured_temp_paths[0].exists(), "File sementara upload wajib dibersihkan setelah selesai.")
 
 
 if __name__ == "__main__":

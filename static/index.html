@@ -837,17 +837,35 @@
             <div class="ollama-list" id="ollamaInstalledList"></div>
           </div>
 
-          <!-- Impor File .gguf Lokal (menggantikan import_gguf_ollama.bat) -->
+          <!-- Impor File .gguf Lokal (Jendela File + Drag & Drop, menggantikan copy-paste path) -->
           <details class="ollama-details" id="ollamaImportDetails">
-            <summary class="ollama-details-summary">Impor File .gguf Lokal ke Ollama (dari drive D: / disk lokal)</summary>
+            <summary class="ollama-details-summary">Impor File .gguf Lokal ke Ollama (Jendela File / Drag &amp; Drop)</summary>
             <div class="ollama-details-body">
-              <div class="field-group">
-                <label class="field-label" for="ollamaImportPath">Path File .gguf Lokal</label>
-                <div style="display:flex; gap:6px;">
-                  <input id="ollamaImportPath" class="field-input mono" type="text" placeholder="Contoh: D:\AI models\models\...\model.gguf" />
-                  <button type="button" class="btn btn-secondary" id="btnOllamaPickGguf">Pilih File .gguf...</button>
-                </div>
+              <input id="ollamaImportPath" type="hidden" value="" />
+              <input id="ollamaGgufFileInput" type="file" accept=".gguf" hidden />
+
+              <div class="ollama-dropzone" id="ollamaGgufDropzone" tabindex="0" role="button" aria-label="Tarik dan lepas file .gguf atau klik untuk membuka jendela pilih file">
+                <div class="ollama-dropzone-icon" data-icon="folder-open" data-size="22"></div>
+                <div class="ollama-dropzone-title">Tarik dan lepas file .gguf ke sini, atau klik untuk membuka jendela pilih file</div>
+                <div class="ollama-dropzone-sub">Otomatis mendeteksi file lokal tanpa perlu copy-paste path.</div>
+                <button type="button" class="btn btn-secondary" id="btnOllamaPickGguf">Buka Jendela Pilih File .gguf</button>
               </div>
+
+              <div class="ollama-selected-file" id="ollamaSelectedGgufCard" style="display:none;">
+                <div class="ollama-selected-file-info">
+                  <div class="ollama-selected-file-name mono" id="ollamaSelectedGgufName"></div>
+                  <div class="ollama-selected-file-meta mono" id="ollamaSelectedGgufMeta"></div>
+                </div>
+                <button type="button" class="gk-action-pill" id="btnOllamaClearGguf">Ganti</button>
+              </div>
+
+              <div class="ollama-progress-wrap" id="ollamaImportProgress" style="display:none;">
+                <div class="ollama-progress-track">
+                  <div class="ollama-progress-fill" id="ollamaImportProgressBar" style="width:0%;"></div>
+                </div>
+                <div class="ollama-progress-label mono" id="ollamaImportProgressLabel">Menyiapkan impor...</div>
+              </div>
+
               <div class="field-row-3">
                 <div class="field-group">
                   <label class="field-label" for="ollamaImportName">Nama Alias di Ollama</label>
